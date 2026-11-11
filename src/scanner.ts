@@ -9,7 +9,9 @@ import type { DayStats, GlobalCursor, ProcessedDay, ProcessedEntry, SessionUpser
 export interface ScannerCtx {
   sessionQuery: {
     listSessions(scope?: undefined): Promise<Array<Record<string, any>>>
-    listEvents(id: string): Promise<unknown>
+    // 语义文档主路径：SessionEventSearchDocument = SessionEventRecord + text（无 model/role/tool/target）。
+    filterEvents(sessionId: string, filters?: readonly unknown[]): Promise<unknown>
+    listEvents?(id: string): Promise<unknown>
   }
   sessions?: { list(): Array<{ id: string }> }
   get?(key: string): unknown
@@ -107,11 +109,17 @@ function liveSessionIds(ctx: ScannerCtx): Set<string> | undefined {
   }
 }
 
-/** 读取游标里该会话的水位 mtime，兼容旧版纯数字值。 */
+/** 读取游标里该会话的水位 mtime，兼容 Task 3 存量的纯数字值。 */
 function processedMtime(cursor: GlobalCursor, id: string): number {
   const entry = cursor.processed[id]
   if (typeof entry === 'number') return entry
   return entry?.mtimeMs ?? 0
+}
+
+/** 取游标里该会话的上次投影记录；存量纯数字水位（无投影）返回 undefined。 */
+function asProcessedEntry(cursor: GlobalCursor, id: string): ProcessedEntry | undefined {
+  const entry = cursor.processed[id]
+  return entry && typeof entry === 'object' ? entry : undefined
 }
 
 /**
@@ -156,7 +164,17 @@ export function selectCandidates(
   return [...definite, ...maybe]
 }
 
-/** sessionQuery 原始记录 → ProjectEvent；字段名照 digest 的 listEvents 输出（type/time/text）。 */
+/**
+ * sessionQuery 的 filterEvents 语义文档（SessionEventSearchDocument）→ ProjectEvent。
+ * 真实字段：{ sessionId, seq, type, time, surface, text }；text 为已提取的语义文本。
+ *
+ * 已知缺口：query 投影不透出 model——它藏在原始事件 assistant/message 的 data 内，
+ * 只能经 corpus 原始事件读取获得。此处不做虚构字段：normalize 不产出 model，
+ * projectSessionEvents 因此对语义文档路径计不到 modelCalls；Task 8 联调时补法是
+ * 在本层为 assistant/message 文档额外拉取原始事件 data.model（或宿主透出后接上），
+ * 到时把 model 字段填入 ProjectEvent 即可，投影规则无需改动。
+ * tool 名与文件路径从 tool/call 文档的 text（`name\n{json}`）解析，见 project.ts。
+ */
 export function normalizeEvents(events: unknown): ProjectEvent[] {
   const list = Array.isArray(events) ? events : []
   const out: ProjectEvent[] = []
@@ -170,13 +188,7 @@ export function normalizeEvents(events: unknown): ProjectEvent[] {
     out.push({
       type,
       ts,
-      role: typeof record.role === 'string' ? record.role : undefined,
       text: typeof record.text === 'string' ? record.text : undefined,
-      model: typeof record.model === 'string' && record.model.length > 0 ? record.model : undefined,
-      tool: typeof record.tool === 'string' ? record.tool : undefined,
-      target: Array.isArray(record.target)
-        ? record.target.filter((item): item is string => typeof item === 'string')
-        : undefined,
     })
   }
   return out
@@ -240,7 +252,13 @@ export async function scanDayCorpus(
   let skipped = 0
   let stopped: ScanOutcome['stopped']
   const daysTouched = new Set<string>()
-  const processed: Record<string, ProcessedEntry> = { ...cursor.processed }
+  // 兼容 Task 3 存量游标：processed 值可能是纯数字水位，先收窄成对象形态再增量维护。
+  const processed: Record<string, ProcessedEntry> = {}
+  for (const [id, entry] of Object.entries(cursor.processed)) {
+    const narrowed = asProcessedEntry(cursor, id)
+    if (narrowed) processed[id] = narrowed
+    else processed[id] = { mtimeMs: typeof entry === 'number' ? entry : 0, days: {} }
+  }
 
   for (const item of candidates) {
     if (signal?.aborted) break
@@ -248,18 +266,20 @@ export async function scanDayCorpus(
     if (Date.now() > deadline) { stopped = 'time'; break }
     if (item.logBytes !== undefined && item.logBytes > cfg.maxLogBytes) { skipped++; continue }
     if (cfg.yieldBetweenReads) await new Promise(resolve => setImmediate(resolve))
-    let rawEvents: unknown
+    let documents: unknown
     try {
-      rawEvents = await ctx.sessionQuery.listEvents(item.id)
+      // 主路径用 filterEvents 的语义文档（含 text）；空过滤器取全量文档，
+      // 日期归属由投影按事件 ts 分天处理。listEvents 只有 {type,time,surface} 等元数据。
+      documents = await ctx.sessionQuery.filterEvents(item.id, [])
     } catch {
       continue
     }
     reads++
     const projection = projectSessionEvents(
-      item.id, item.title, item.cwd, normalizeEvents(rawEvents), cfg.timezone)
-    if (projection.entries.size === 0) continue
-    const previous = processed[item.id]
+      item.id, item.title, item.cwd, normalizeEvents(documents), cfg.timezone)
+    // 空投影（无带 ts 的语义事件）也推进水位，避免这类会话每次启动都被重读。
     const nextDays: Record<string, ProcessedDay> = {}
+    const previous = processed[item.id]
     for (const [day, p] of projection.entries) {
       const counts = upsertCounts(p.counts)
       const upsert: SessionUpsertEntry = { ...p.entry, counts }
@@ -276,7 +296,7 @@ export async function scanDayCorpus(
       mtimeMs: item.logMtimeMs ?? Date.now(),
       days: nextDays,
     }
-    scanned++
+    if (projection.entries.size > 0) scanned++
   }
 
   await store.putCursor({ lastScanAt: Date.now(), processed })

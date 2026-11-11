@@ -72,17 +72,17 @@ describe('selectCandidates', () => {
 })
 
 describe('normalizeEvents', () => {
-  it('listEvents 的 type/time/text/model 字段映射为 ProjectEvent', () => {
+  it('filterEvents 的 SessionEventSearchDocument（type/time/text）映射为 ProjectEvent', () => {
     const events = normalizeEvents([
-      { type: 'user/message', time: 100, text: 'hi' },
-      { type: 'assistant/message', time: 200, text: 'yo', model: 'glm-5.3' },
-      { type: 'meta', text: 'no ts' },
+      { sessionId: 's', seq: 1, type: 'user/message', time: 100, surface: 'current', text: 'hi' },
+      { sessionId: 's', seq: 2, type: 'assistant/message', time: 200, surface: 'current', text: 'yo' },
+      { sessionId: 's', seq: 3, type: 'meta', time: 300, surface: 'log-only', text: '' },
       null,
     ])
     expect(events).toEqual([
-      { type: 'user/message', ts: 100, role: undefined, text: 'hi', model: undefined, tool: undefined, target: undefined },
-      { type: 'assistant/message', ts: 200, role: undefined, text: 'yo', model: 'glm-5.3', tool: undefined, target: undefined },
-      { type: 'meta', ts: undefined, role: undefined, text: 'no ts', model: undefined, tool: undefined, target: undefined },
+      { type: 'user/message', ts: 100, text: 'hi' },
+      { type: 'assistant/message', ts: 200, text: 'yo' },
+      { type: 'meta', ts: 300, text: '' },
     ])
   })
 })
@@ -108,14 +108,15 @@ describe('scanDayCorpus', () => {
     return {
       sessionQuery: {
         listSessions: async () => [{ header: { id: 's1', title: 'T', cwd: '/w', createdAt: D1_0905 } }],
-        listEvents: async () => events,
+        filterEvents: async () => events,
       },
     }
   }
 
   const fixtureEvents = [
-    { type: 'user/message', time: D1_0905, text: '问题一' },
-    { type: 'assistant/message', time: D1_0905 + 120_000, text: '回答', model: 'glm-5.3' },
+    { sessionId: 's1', seq: 1, type: 'user/message', time: D1_0905, surface: 'current', text: '问题一' },
+    { sessionId: 's1', seq: 2, type: 'assistant/message', time: D1_0905 + 120_000, surface: 'current', text: '回答' },
+    { sessionId: 's1', seq: 3, type: 'tool/call', time: D1_0905 + 180_000, surface: 'current', text: 'write\n{"file_path":"/w/a.ts"}' },
   ]
 
   it('投影回写 mergeDay 并把 counts/entry 持久化进游标', async () => {
@@ -126,12 +127,53 @@ describe('scanDayCorpus', () => {
     expect(store.merged).toHaveLength(1)
     const call = store.merged[0]
     expect(call.upserts[0].counts.userMessages).toBe(1)
-    expect(call.upserts[0].counts.modelCalls).toEqual({ 'glm-5.3': 1 })
+    expect(call.upserts[0].counts.toolCalls).toBe(1)
+    expect(call.upserts[0].counts.files).toEqual(['/w/a.ts'])
+    // query 投影不透出 model，modelCalls 留待 Task 8 从原始事件 data 补齐。
+    expect(call.upserts[0].counts.modelCalls).toEqual({})
     expect(call.previousById).toEqual({})
     const saved = store.getSavedCursor()!
     const entry = saved.processed.s1
+    expect(typeof entry).toBe('object')
     expect(entry.days['2026-11-11'].counts.userMessages).toBe(1)
     expect(entry.days['2026-11-11'].entry.prompts).toEqual(['问题一'])
+  })
+
+  it('Task 3 存量纯数字水位的游标可重放且带旧投影扣减', async () => {
+    const counts = { sessions: 1, userMessages: 1, toolCalls: 0, modelCalls: {}, hourBuckets: new Array(48).fill(0), files: [] }
+    const priorEntry = { id: 's1', title: 'T', cwd: '/w', prompts: ['问题一'], outcomes: [], startedAt: D1_0905, lastAt: D1_0905 }
+    const store = makeStore({
+      lastScanAt: 1,
+      processed: { s1: { mtimeMs: 100, days: { '2026-11-11': { counts, entry: priorEntry } } }, legacy: 42 },
+    })
+    // 存量数字水位的会话不再触发 mtime 信号，但今天创建仍会扫描；previousById 照常携带旧投影。
+    const ctx = {
+      sessionQuery: {
+        listSessions: async () => [{ header: { id: 's1', title: 'T', cwd: '/w', createdAt: D1_0905 } }],
+        filterEvents: async () => fixtureEvents,
+      },
+    }
+    await scanDayCorpus(ctx, { timezone: TZ, maxSessionReads: 4, maxLogBytes: 1000, scanBudgetMs: 1000 }, store)
+    const call = store.merged[0]
+    expect(call.previousById.s1).toBeDefined()
+    expect(call.previousById.s1!.counts.userMessages).toBe(1)
+    // 存量数字水位的会话在游标里被提升为对象形态并保留水位。
+    expect(store.getSavedCursor()!.processed.legacy).toEqual({ mtimeMs: 42, days: {} })
+  })
+
+  it('空投影也推进水位', async () => {
+    const ctx = {
+      sessionQuery: {
+        listSessions: async () => [{ header: { id: 'mute', title: '', cwd: '/w', createdAt: D1_0905 } }],
+        filterEvents: async () => [],
+      },
+    }
+    const store = makeStore({ lastScanAt: 0, processed: {} })
+    const outcome = await scanDayCorpus(ctx, { timezone: TZ, maxSessionReads: 4, maxLogBytes: 1000, scanBudgetMs: 1000 }, store)
+    expect(outcome.scanned).toBe(0)
+    expect(outcome.daysTouched).toEqual([])
+    expect(store.getSavedCursor()!.processed.mute).toBeDefined()
+    expect(store.getSavedCursor()!.processed.mute.days).toEqual({})
   })
 
   it('重放时从游标取上次投影构造 previousById 防双算', async () => {
@@ -158,7 +200,7 @@ describe('scanDayCorpus', () => {
           { header: { id: 'a', title: '', cwd: '/w', createdAt: D1_0905 } },
           { header: { id: 'b', title: '', cwd: '/w', createdAt: D1_0905 } },
         ],
-        listEvents: async () => fixtureEvents,
+        filterEvents: async () => fixtureEvents,
       },
     }
     const store = makeStore({ lastScanAt: 0, processed: {} })
@@ -173,7 +215,7 @@ describe('scanDayCorpus', () => {
       logIndex: new Map([['big', { mtimeMs: D1_0905, sizeBytes: 100 }]]),
       sessionQuery: {
         listSessions: async () => [{ header: { id: 'big', title: '', cwd: '/w', createdAt: D1_0905 } }],
-        listEvents: async () => { throw new Error('must not read') },
+        filterEvents: async () => { throw new Error('must not read') },
       },
     }
     const store = makeStore({ lastScanAt: 0, processed: {} })

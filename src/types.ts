@@ -57,10 +57,10 @@ export interface ProcessedEntry {
   days: Record<string, ProcessedDay>
 }
 
-/** 全局游标：上次全量扫描时间 + sessionId → 处理水位（mtime 与上次投影）。 */
+/** 全局游标：上次全量扫描时间 + sessionId → 处理水位。值兼容 Task 3 存量的纯数字 mtime。 */
 export interface GlobalCursor {
   lastScanAt: number
-  processed: Record<string, ProcessedEntry>
+  processed: Record<string, ProcessedEntry | number>
 }
 
 /** merge 的增量：对现有 DayStats 的数值型增量（hourBuckets 允许短于 48 的稀疏数组）。 */

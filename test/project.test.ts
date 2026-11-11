@@ -99,6 +99,18 @@ describe('projectSessionEvents', () => {
     expect(day.counts.files[0]).toBe('/w/f0.ts')
   })
 
+  it('files 只收 write/edit/read/glob/grep/present 的目标路径', () => {
+    const events: ProjectEvent[] = [
+      { type: 'tool/call', ts: D1_0905, text: 'bash\n{"command":"grep -r x /w/a.ts"}' },
+      { type: 'tool/call', ts: D1_0905 + 60_000, text: 'write\n{"file_path":"/w/b.ts"}' },
+      { type: 'tool/call', ts: D1_0905 + 120_000, text: 'read\n{"file_path":"(scratch)"}' },
+    ]
+    const p = projectSessionEvents('s', 't', '/w', events, TZ)
+    const day = p.entries.get('2026-11-11')!
+    expect(day.counts.toolCalls).toBe(3)
+    expect(day.counts.files).toEqual(['/w/b.ts'])
+  })
+
   it('无 ts 的事件被忽略；hourBuckets 按半小时桶计数', () => {
     const events: ProjectEvent[] = [
       { type: 'user/message', text: '没有时间戳' },

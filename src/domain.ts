@@ -52,7 +52,8 @@ const processedEntrySchema = z.object({
 
 const cursorSchema = z.object({
   lastScanAt: z.number(),
-  processed: z.record(z.string(), processedEntrySchema),
+  // 值兼容 Task 3 存量的纯数字 mtime 水位：旧游标可读，不会因 schema 升级归零重扫。
+  processed: z.record(z.string(), z.union([z.number(), processedEntrySchema])),
 }).strict()
 
 export const milestoneDomain = defineDomain({

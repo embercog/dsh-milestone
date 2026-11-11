@@ -102,16 +102,25 @@ function filePathsOfArgs(args: Record<string, unknown>): string[] {
   return paths
 }
 
+/** 只有这些工具名的文件路径会计入 files（判据同 digest），bash 等其余工具不产出路径。 */
+const FILE_TOOLS = new Set(['write', 'edit', 'read', 'glob', 'grep', 'present'])
+
 /** 事件自身未带 target 时，从 tool/call 文本（`name\n{json}`）解析文件路径。 */
 function targetPathsOf(event: ProjectEvent): string[] {
-  if (Array.isArray(event.target) && event.target.length > 0) return event.target
+  if (Array.isArray(event.target) && event.target.length > 0) {
+    return event.target.filter(path => !path.startsWith('('))
+  }
   const raw = String(event.text ?? '')
   const cut = raw.indexOf('\n')
-  if (cut === -1 || !raw.slice(cut + 1).trimStart().startsWith('{')) return []
+  if (cut === -1) return []
+  const name = raw.slice(0, cut).trim() || 'unknown'
+  if (!FILE_TOOLS.has(name)) return []
+  const json = raw.slice(cut + 1)
+  if (!json.trimStart().startsWith('{')) return []
   try {
-    const args = JSON.parse(raw.slice(cut + 1))
+    const args = JSON.parse(json)
     if (args !== null && typeof args === 'object' && !Array.isArray(args)) {
-      return filePathsOfArgs(args as Record<string, unknown>)
+      return filePathsOfArgs(args as Record<string, unknown>).filter(path => !path.startsWith('('))
     }
   } catch {
     return []
