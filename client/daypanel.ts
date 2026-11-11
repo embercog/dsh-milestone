@@ -1,21 +1,45 @@
 // Day detail panel: stats row, per-model bars, session list, then the brief and
 // detail report blocks. While either report is still generating, the panel
 // polls /api/milestone/day every 5 seconds until both settle.
+import type * as React from 'react'
+import type { DayRecord, GenStatus, Translate } from './types.js'
+import type { MilestoneStyles } from './styles.js'
+import type { ReactApi } from './heatmap.js'
+
 const DAY_PATH = '/api/milestone/day'
 const REGENERATE_PATH = '/api/milestone/regenerate'
 
-export function createDayPanel(React, requestJson) {
+const POLL_TICKS_MAX = 60
+
+export type RequestJson = (path: string, init?: RequestInit) => Promise<unknown>
+
+export interface DayPanelProps {
+  record: DayRecord
+  onRefresh: (record: DayRecord) => Promise<void> | void
+  t: Translate
+  styles: MilestoneStyles
+}
+
+interface ReportBlockProps {
+  title: string
+  status: GenStatus
+  text?: string
+  onRegenerate?: () => void
+  onGenerate?: () => void
+  t: Translate
+  styles: MilestoneStyles
+}
+
+function sortedModels(modelCalls: Record<string, number>): Array<[string, number]> {
+  return Object.entries(modelCalls ?? {})
+    .filter(([, count]) => count > 0)
+    .sort((a, b) => b[1] - a[1])
+}
+
+export function createDayPanel(React: ReactApi, requestJson: RequestJson) {
   const h = React.createElement
 
-  function sortedModels(modelCalls) {
-    return Object.entries(modelCalls ?? {})
-      .filter(([, count]) => count > 0)
-      .sort((a, b) => b[1] - a[1])
-  }
-
-  const POLL_TICKS_MAX = 60
-
-  function ReportBlock({ title, status, text, onRegenerate, onGenerate, t, styles }) {
+  function ReportBlock({ title, status, text, onRegenerate, onGenerate, t, styles }: ReportBlockProps) {
     const part = title === t('brief') ? 'brief' : 'detail'
     if (status === 'done') {
       const body = typeof text === 'string' && text.length > 0
@@ -46,7 +70,7 @@ export function createDayPanel(React, requestJson) {
         h('button', { type: 'button', style: styles.btn, disabled: onRegenerate === undefined, onClick: onRegenerate }, t('retry'))))
   }
 
-  return function DayPanel({ record, onRefresh, t, styles }) {
+  return function DayPanel({ record, onRefresh, t, styles }: DayPanelProps) {
     const regenerating = React.useState(false)
     const busy = regenerating[0]
     const setBusy = regenerating[1]
@@ -54,9 +78,9 @@ export function createDayPanel(React, requestJson) {
     const pollStalled = stalled[0]
     const setPollStalled = stalled[1]
     // 打开面板期间对同一 (day, kind) 只自动触发一次 regenerate。
-    const firedRef = React.useRef(new Set())
+    const firedRef = React.useRef<Set<string>>(new Set())
 
-    const regenerate = React.useCallback(async kind => {
+    const regenerate = React.useCallback(async (kind: 'brief' | 'detail') => {
       setBusy(true)
       try {
         await requestJson(REGENERATE_PATH, {
@@ -64,7 +88,7 @@ export function createDayPanel(React, requestJson) {
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ date: record.day, kind }),
         })
-        await onRefresh(record.day)
+        await onRefresh(record)
       } catch {
         // The poller picks up the new state either way; a failed POST surfaces
         // through the still-failed status on the next refresh.
@@ -73,7 +97,7 @@ export function createDayPanel(React, requestJson) {
       }
     }, [record.day, onRefresh, setBusy])
 
-    const generate = React.useCallback(async kind => {
+    const generate = React.useCallback(async (kind: 'brief' | 'detail') => {
       const key = `${record.day}:${kind}`
       firedRef.current.add(key)
       await regenerate(kind)
@@ -81,8 +105,8 @@ export function createDayPanel(React, requestJson) {
 
     // 点开尚未生成的天时自动补触发生成；去重保证同一 (day, kind) 只发一次。
     React.useEffect(() => {
-      const waiters = []
-      for (const kind of ['brief', 'detail']) {
+      const waiters: Array<Promise<unknown>> = []
+      for (const kind of ['brief', 'detail'] as const) {
         const key = `${record.day}:${kind}`
         if (record[`${kind}Status`] !== 'pending' || firedRef.current.has(key)) continue
         firedRef.current.add(key)
@@ -96,14 +120,14 @@ export function createDayPanel(React, requestJson) {
         }))
       }
       if (waiters.length > 0) {
-        void Promise.all(waiters).then(() => onRefresh(record.day))
+        void Promise.all(waiters).then(() => onRefresh(record))
       }
     }, [record.day, record.briefStatus, record.detailStatus, onRefresh])
 
     const poll = React.useCallback(async () => {
       try {
         const fresh = await requestJson(`${DAY_PATH}?date=${encodeURIComponent(record.day)}`)
-        onRefresh(fresh)
+        onRefresh(fresh as DayRecord)
       } catch {
         // Transient poll failures are retried on the next tick.
       }
@@ -127,7 +151,7 @@ export function createDayPanel(React, requestJson) {
       return () => clearInterval(timer)
     }, [briefGenerating, detailGenerating, poll, setPollStalled])
 
-    const stats = record.stats ?? {}
+    const stats = record.stats ?? { sessions: 0, userMessages: 0, toolCalls: 0, modelCalls: {}, hourBuckets: [] }
     const models = sortedModels(stats.modelCalls)
     const maxModel = models.length > 0 ? models[0][1] : 0
     const sessions = Array.isArray(record.sessions) ? record.sessions : []

@@ -1,31 +1,46 @@
 // Browser half of dsh-milestone: the sidebar "里程碑" page. Data comes from the
 // Host half's fetch routes (/api/milestone/*). React is provided by the host
 // through the ModuleLoader factory's `require`, so this bundle never imports it.
+import type * as ReactNS from 'react'
 import { DICTIONARIES } from './i18n.js'
 import { createStyles } from './styles.js'
 import { createHeatmap } from './heatmap.js'
+import type { ReactApi } from './heatmap.js'
 import { createDayPanel } from './daypanel.js'
+import type { RequestJson } from './daypanel.js'
 import { createPage } from './page.js'
+
+declare const window: Window & {
+  __ModuleLoader__: {
+    load: (module: {
+      id: string
+      factory: (require: (id: string) => unknown) => unknown
+    }) => void
+  }
+}
 
 window.__ModuleLoader__.load({
   id: 'dsh-milestone',
-  factory(require) {
-    const React = require('react')
+  factory(require: (id: string) => unknown) {
+    const React = require('react') as ReactApi
     const h = React.createElement
 
     const NS = 'dsh-milestone'
     const PANEL_ID = 'dsh-milestone'
 
-    async function requestJson(path, init) {
+    const requestJson: RequestJson = async (path, init) => {
       const response = await fetch(path, { credentials: 'same-origin', ...init })
       const text = await response.text()
-      let payload
+      let payload: Record<string, unknown>
       try {
-        payload = text.length > 0 ? JSON.parse(text) : {}
+        payload = text.length > 0 ? JSON.parse(text) as Record<string, unknown> : {}
       } catch {
         throw new Error(`HTTP ${response.status}: ${text.slice(0, 200)}`)
       }
-      if (!response.ok) throw new Error(payload?.error?.message ?? `HTTP ${response.status}`)
+      if (!response.ok) {
+        const error = payload?.error as { message?: string } | undefined
+        throw new Error(error?.message ?? `HTTP ${response.status}`)
+      }
       return payload
     }
 
@@ -35,7 +50,7 @@ window.__ModuleLoader__.load({
     const Page = createPage(React, requestJson, Heatmap, DayPanel)
 
     // Sidebar icon; inherits the active/inactive colour like the digest icon.
-    function PanelIcon({ size }) {
+    function PanelIcon({ size }: { size?: number }) {
       const dimension = typeof size === 'number' ? size : 18
       return h('svg', {
         viewBox: '0 0 24 24', width: dimension, height: dimension,
@@ -45,7 +60,17 @@ window.__ModuleLoader__.load({
         h('path', { d: 'M3.5 20.5v-6M9.5 20.5V9M15.5 20.5v-8M21 20.5V4.5' }))
     }
 
-    function report(ctx, step, error) {
+    interface LoaderContext {
+      get?: (id: string) => unknown
+      effect?: (fn: () => unknown, name?: string) => unknown
+      logger?: { warn?: (...args: unknown[]) => void }
+      slots?: {
+        inject: (slot: string, fn: () => unknown) => unknown
+        register: (config: Record<string, unknown>, component: unknown) => unknown
+      }
+    }
+
+    function report(ctx: LoaderContext | undefined, step: string, error: unknown): void {
       const message = error instanceof Error ? error.message : String(error)
       if (typeof console !== 'undefined' && typeof console.error === 'function') {
         console.error(`dsh-milestone: ${step} registration failed:`, error)
@@ -59,13 +84,15 @@ window.__ModuleLoader__.load({
 
     return {
       inject: ['slots', 'locale'],
-      apply(ctx) {
+      apply(ctx: LoaderContext) {
         try {
-          const locale = typeof ctx.get === 'function' ? ctx.get('locale') : undefined
-          let t = key => key
+          const locale = typeof ctx.get === 'function' ? ctx.get('locale') as
+            | { register?: (ns: string, dicts: unknown) => unknown; bind?: (ns: string) => (key: string) => string }
+            | undefined : undefined
+          let t: (key: string) => string = key => key
           if (locale !== undefined && typeof locale.register === 'function') {
             try {
-              ctx.effect(() => locale.register(NS, DICTIONARIES), 'dsh-milestone: dictionaries')
+              ctx.effect?.(() => locale.register?.(NS, DICTIONARIES), 'dsh-milestone: dictionaries')
               if (typeof locale.bind === 'function') t = locale.bind(NS)
             } catch (error) {
               report(ctx, 'locale dictionary', error)
@@ -74,9 +101,9 @@ window.__ModuleLoader__.load({
           const page = function MilestonesPage() {
             return h(Page, { t, styles })
           }
-          const localeOptions = locale === undefined ? {} : { locale: NS }
+          const localeOptions: Record<string, unknown> = locale === undefined ? {} : { locale: NS }
           try {
-            ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+            ctx.slots?.inject('sidebar.panellist', () => ctx.slots?.register({
               name: 'sidebar.panellist',
               id: PANEL_ID,
               order: 13,

@@ -6,7 +6,7 @@
 import { build } from 'esbuild'
 
 await build({
-  entryPoints: ['client/index.js'],
+  entryPoints: ['client/index.ts'],
   bundle: true,
   format: 'iife',
   outfile: 'dist/client.js',

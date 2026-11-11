@@ -72,21 +72,19 @@ client 页（侧边栏"里程碑"）：热力图 → 点天 → day 面板 / 生
 
 ## 自检
 
-```sh
-node verify/selftest.mjs
-```
+测试入口只有一个：`pnpm test`（vitest）。其中 `test/client-bundle.test.ts`
+会真实执行 `node build-client.mjs` 并断言 `dist/client.js` 的产物结构
+（含 `__ModuleLoader__.load`、三个 `/api/milestone/*` 路径与
+`data-dsh-plugin` 标记），替代了早期 verify/selftest.mjs 的静态检查；
+路由层行为由 test/routes.test.ts 覆盖。
 
-- 静态检查：`dist/index.js` 与 `dist/client.js` 存在且含关键标记；
-- HTTP 检查：若本机有运行中的宿主 GUI（默认 `http://127.0.0.1:3080`，可用 `DSH_GUI_URL` 覆盖），对三路由做断言（overview JSON 结构、day 非法 date 400、regenerate 非法 kind 400）；连不上则标 SKIP；
-- LLM 部分：无 `DEEPSEEK_API_KEY` 时标 SKIP，生成在宿主队列内运行，装好后经 GUI 页验证。
-
-连不上宿主时脚本全 SKIP，退出码仍为 0。
+端到端生成需要宿主 GUI 与 `DEEPSEEK_API_KEY`，经侧边栏"里程碑"页面人工验证。
 
 ## 开发
 
 ```sh
-pnpm run typecheck    # tsc --noEmit
-pnpm test             # vitest run（51 用例基线）
+pnpm run typecheck    # tsc：host（tsconfig.json）+ client（tsconfig.client.json）
+pnpm test             # vitest run（唯一测试入口）
 pnpm run build        # tsc → dist/index.js
 pnpm run build:client # esbuild → dist/client.js
 ```
@@ -126,5 +124,5 @@ pnpm run build:client # esbuild → dist/client.js
 9. Load order = service dependencies, never file order: `inject` makes the plugin wait until the service is ready (routes wait on `connection` to avoid silent 404).
    加载顺序靠服务依赖（inject）：路由等 connection 挂载后再注册，避免静默 404。
 
-10. Full end-to-end generation needs `DEEPSEEK_API_KEY`; without it the selftest verifies static/route layers only, marked SKIP.
-    端到端生成需 DEEPSEEK_API_KEY；无 key 时自检只验证静态/路由层并标 SKIP。
+10. Full end-to-end generation needs `DEEPSEEK_API_KEY`; without it the vitest suite covers static and route layers only.
+    端到端生成需 DEEPSEEK_API_KEY；无 key 时 vitest 只覆盖静态与路由层。

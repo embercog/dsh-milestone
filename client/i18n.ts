@@ -1,6 +1,8 @@
 // zh/en dictionaries for the milestones page, registered under the
 // 'dsh-milestone' namespace through the host locale service.
-export const DICTIONARIES = {
+import type { Dictionary } from './types.js'
+
+export const DICTIONARIES: Record<'zh' | 'en', Dictionary> = {
   zh: {
     panel: '里程碑',
     title: '里程碑',

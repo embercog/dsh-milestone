@@ -1,6 +1,54 @@
 // Inline style factory for the milestones page. Every colour resolves through
 // host CSS variables; the only hard-coded value is the accent fallback.
-export function createStyles() {
+import type * as React from 'react'
+
+export interface MilestoneStyles {
+  frame: React.CSSProperties
+  title: React.CSSProperties
+  sub: React.CSSProperties
+  toolbar: React.CSSProperties
+  head: React.CSSProperties
+  btn: React.CSSProperties
+  loading: React.CSSProperties
+  error: React.CSSProperties
+  note: React.CSSProperties
+  tagwall: React.CSSProperties
+  tagCard: React.CSSProperties
+  tagValue: React.CSSProperties
+  tagLabel: React.CSSProperties
+  sectionTitle: React.CSSProperties
+  heatGrid: React.CSSProperties
+  heatWeek: React.CSSProperties
+  heatMonthRow: React.CSSProperties
+  heatMonthLabel: React.CSSProperties
+  heatCell0: React.CSSProperties
+  heatCell: (level: number) => React.CSSProperties
+  legend: React.CSSProperties
+  legendCell: (level: number) => React.CSSProperties
+  barRow: React.CSSProperties
+  barName: React.CSSProperties
+  barTrack: React.CSSProperties
+  barFill: (width: number) => React.CSSProperties
+  barCount: React.CSSProperties
+  hourChart: React.CSSProperties
+  hourBar: (height: number) => React.CSSProperties
+  hourAxis: React.CSSProperties
+  statRow: React.CSSProperties
+  statCard: React.CSSProperties
+  statValue: React.CSSProperties
+  statLabel: React.CSSProperties
+  sessionCard: React.CSSProperties
+  sessionTitle: React.CSSProperties
+  meta: React.CSSProperties
+  mono: React.CSSProperties
+  list: React.CSSProperties
+  pre: React.CSSProperties
+  statusGenerating: React.CSSProperties
+  statusFailed: React.CSSProperties
+  statusDoneText: React.CSSProperties
+}
+
+export function createStyles(): MilestoneStyles {
   const accent = 'var(--dsw-alias-accent, #4f8ef7)'
   const bgLayer1 = 'var(--dsw-alias-bg-layer-1, transparent)'
   const border = 'var(--dsw-alias-border-l1, transparent)'
@@ -10,7 +58,7 @@ export function createStyles() {
   const errorColor = 'var(--dsw-alias-state-error-primary, inherit)'
   const warnColor = 'var(--dsw-alias-state-warn-primary, inherit)'
 
-  const card = {
+  const card: React.CSSProperties = {
     background: bgLayer1,
     border: `1px solid ${border}`,
     borderRadius: 10,
@@ -18,7 +66,7 @@ export function createStyles() {
     marginTop: 12,
   }
 
-  const heatCellBase = {
+  const heatCellBase: React.CSSProperties = {
     width: 12,
     height: 12,
     borderRadius: 2,
@@ -62,13 +110,13 @@ export function createStyles() {
     heatMonthRow: { display: 'flex', gap: 3, marginBottom: 4, height: 14 },
     heatMonthLabel: { fontSize: 10, color: labelSecondary, whiteSpace: 'nowrap' },
     heatCell0: { ...heatCellBase, background: bgLayer1, border: `0.5px solid ${border}`, cursor: 'default' },
-    heatCell: level => ({
+    heatCell: (level: number) => ({
       ...heatCellBase,
       background: accent,
       opacity: HEAT_OPACITY[level - 1] ?? '1',
     }),
     legend: { display: 'flex', alignItems: 'center', gap: 4, marginTop: 8, fontSize: 11, color: labelSecondary },
-    legendCell: level => ({
+    legendCell: (level: number) => ({
       width: 12,
       height: 12,
       borderRadius: 2,
@@ -79,16 +127,16 @@ export function createStyles() {
     barRow: { display: 'flex', alignItems: 'center', gap: 8, padding: '3px 0', fontSize: 12 },
     barName: { flex: '0 0 180px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: labelSecondary },
     barTrack: { flex: 1, height: 10, borderRadius: 5, background: bgLayer1, border: `0.5px solid ${border}`, overflow: 'hidden' },
-    barFill: width => ({ height: '100%', width: `${width}%`, background: accent, borderRadius: 5 }),
+    barFill: (width: number) => ({ height: '100%', width: `${width}%`, background: accent, borderRadius: 5 }),
     barCount: { flex: '0 0 56px', textAlign: 'right', color: labelSecondary },
     hourChart: { display: 'flex', alignItems: 'flex-end', gap: 2, height: 72, marginTop: 8 },
-    hourBar: height => ({ flex: 1, minHeight: 1, height: `${height}%`, background: accent, opacity: 0.7, borderRadius: 1 }),
+    hourBar: (height: number) => ({ flex: 1, minHeight: 1, height: `${height}%`, background: accent, opacity: 0.7, borderRadius: 1 }),
     hourAxis: { display: 'flex', justifyContent: 'space-between', fontSize: 10, color: labelSecondary, marginTop: 4 },
     statRow: { display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 12 },
     statCard: { flex: '1 1 130px', background: bgLayer1, border: `1px solid ${border}`, borderRadius: 8, padding: '10px 12px' },
     statValue: { fontSize: 20, fontWeight: 600 },
     statLabel: { fontSize: 11, color: labelSecondary, marginTop: 2 },
-    sessionCard: { borderTop: `1px solid ${border}`, padding: '8px 0' },
+    sessionCard: card,
     sessionTitle: { fontSize: 13, fontWeight: 600 },
     meta: { fontSize: 11, color: labelSecondary },
     mono: { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 11 },

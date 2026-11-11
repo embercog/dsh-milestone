@@ -2,33 +2,63 @@
 // the day panel for the picked day. Overview feeds the heatmap and totals; the
 // cwd tally accumulates from opened day records because the overview payload
 // carries no cwd field.
+import type * as React from 'react'
+import type { DayRecord, OverviewBody, Translate } from './types.js'
+import type { MilestoneStyles } from './styles.js'
+import type { ReactApi } from './heatmap.js'
+import type { HeatmapProps } from './heatmap.js'
+import type { DayPanelProps, RequestJson } from './daypanel.js'
+
 const OVERVIEW_PATH = '/api/milestone/overview'
 const DAY_PATH = '/api/milestone/day'
 
-export function createPage(React, requestJson, Heatmap, DayPanel) {
+interface PageProps {
+  t: Translate
+  styles: MilestoneStyles
+}
+
+type HeatmapComponent = (props: HeatmapProps) => React.ReactElement | null
+type DayPanelComponent = (props: DayPanelProps) => React.ReactElement | null
+
+export function createPage(
+  React: ReactApi,
+  requestJson: RequestJson,
+  Heatmap: HeatmapComponent,
+  DayPanel: DayPanelComponent,
+) {
   const h = React.createElement
 
-  function topEntry(tally) {
-    let best = null
+  function topEntry(tally: Map<string, number>): [string, number] | null {
+    let best: [string, number] | null = null
     for (const [key, count] of tally) {
       if (best === null || count > best[1]) best = [key, count]
     }
     return best
   }
 
-  return function Page({ t, styles }) {
-    const [overview, setOverview] = React.useState(null)
-    const [loading, setLoading] = React.useState(true)
-    const [error, setError] = React.useState(null)
-    const [picked, setPicked] = React.useState(null)
-    const [dayRecord, setDayRecord] = React.useState(null)
-    const cwdTallyRef = React.useRef(new Map())
+  return function Page({ t, styles }: PageProps) {
+    const overviewState = React.useState<OverviewBody | null>(null)
+    const overview = overviewState[0]
+    const setOverview = overviewState[1]
+    const loadingState = React.useState(true)
+    const loading = loadingState[0]
+    const setLoading = loadingState[1]
+    const errorState = React.useState<string | null>(null)
+    const error = errorState[0]
+    const setError = errorState[1]
+    const pickedState = React.useState<string | null>(null)
+    const picked = pickedState[0]
+    const setPicked = pickedState[1]
+    const recordState = React.useState<DayRecord | null | undefined>(null)
+    const dayRecord = recordState[0]
+    const setDayRecord = recordState[1]
+    const cwdTallyRef = React.useRef<Map<string, number>>(new Map())
 
     const loadOverview = React.useCallback(async () => {
       setLoading(true)
       setError(null)
       try {
-        setOverview(await requestJson(OVERVIEW_PATH))
+        setOverview(await requestJson(OVERVIEW_PATH) as OverviewBody)
       } catch (failure) {
         setError(failure instanceof Error ? failure.message : String(failure))
       } finally {
@@ -38,7 +68,7 @@ export function createPage(React, requestJson, Heatmap, DayPanel) {
 
     React.useEffect(() => { void loadOverview() }, [loadOverview])
 
-    const acceptRecord = React.useCallback(record => {
+    const acceptRecord = React.useCallback((record: DayRecord | null | undefined) => {
       if (record === null || record === undefined) return
       setDayRecord(record)
       for (const session of record.sessions ?? []) {
@@ -48,34 +78,35 @@ export function createPage(React, requestJson, Heatmap, DayPanel) {
           tally.set(cwd, (tally.get(cwd) ?? 0) + 1)
         }
       }
-    }, [])
+    }, [setDayRecord])
 
-    const pick = React.useCallback(async day => {
+    const pick = React.useCallback(async (day: string) => {
       setPicked(day)
       try {
-        acceptRecord(await requestJson(`${DAY_PATH}?date=${encodeURIComponent(day)}`))
+        acceptRecord(await requestJson(`${DAY_PATH}?date=${encodeURIComponent(day)}`) as DayRecord)
       } catch {
         setDayRecord(undefined)
       }
-    }, [acceptRecord])
+    }, [acceptRecord, setDayRecord, setPicked])
 
-    const refreshDay = React.useCallback(async day => {
+    const refreshDay = React.useCallback(async (record: DayRecord) => {
+      const day = record.day
       try {
-        acceptRecord(await requestJson(`${DAY_PATH}?date=${encodeURIComponent(day)}`))
+        acceptRecord(await requestJson(`${DAY_PATH}?date=${encodeURIComponent(day)}`) as DayRecord)
       } catch {
         // Keep the stale panel; the poller retries on its next tick.
       }
     }, [acceptRecord])
 
     const daysMap = React.useMemo(() => {
-      const map = new Map()
+      const map = new Map<string, number>()
       for (const entry of overview?.days ?? []) {
         map.set(entry.day, entry.userMessages ?? 0)
       }
       return map
     }, [overview])
 
-    const totals = overview?.totals ?? {}
+    const totals = overview?.totals ?? { days: 0, userMessages: 0, sessions: 0, modelCalls: {}, hourBuckets: [] }
     const modelEntries = Object.entries(totals.modelCalls ?? {})
       .filter(([, count]) => count > 0)
       .sort((a, b) => b[1] - a[1])
@@ -84,7 +115,8 @@ export function createPage(React, requestJson, Heatmap, DayPanel) {
     const topCwd = topEntry(cwdTallyRef.current)
     const buckets = Array.isArray(totals.hourBuckets) ? totals.hourBuckets : []
     const maxBucket = buckets.length > 0 ? Math.max(...buckets) : 0
-    const hourLabel = index => `${String(Math.floor(index / 2)).padStart(2, '0')}:${index % 2 === 0 ? '00' : '30'}`
+    const hourLabel = (index: number): string =>
+      `${String(Math.floor(index / 2)).padStart(2, '0')}:${index % 2 === 0 ? '00' : '30'}`
 
     return h('div', {
       'data-dsh-plugin': 'dsh-milestone',
@@ -110,7 +142,7 @@ export function createPage(React, requestJson, Heatmap, DayPanel) {
           h('div', { style: styles.tagCard },
             h('div', { style: { ...styles.tagValue, fontSize: 13 } }, topCwd === null ? '—' : topCwd[0]),
             h('div', { style: styles.tagLabel }, topCwd === null ? t('cwdUnknown') : t('topCwd')))),
-        h(Heatmap, { days: daysMap, onPick: day => { void pick(day) }, t, styles }),
+        h(Heatmap, { days: daysMap, onPick: (day: string) => { void pick(day) }, t, styles }),
         h('div', { 'data-dsh-part': 'stats' },
           h('div', { style: { ...styles.statRow, marginTop: 12 } },
             h('div', { style: styles.statCard },
