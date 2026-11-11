@@ -2,15 +2,16 @@
 // week columns). `days` is a Map from `YYYY-MM-DD` to the day's user-message
 // count; picking a cell reports the day back through `onPick`.
 import type * as React from 'react'
-import type { Translate } from './types.js'
 import type { MilestoneStyles } from './styles.js'
+import { useLocale } from './locale.js'
+import type { LocaleValue } from './locale.js'
 
 export type ReactApi = typeof React
 
 export interface HeatmapProps {
   days: Map<string, number>
   onPick: (day: string) => void
-  t: Translate
+  locale: React.Context<LocaleValue>
   styles: MilestoneStyles
 }
 
@@ -78,7 +79,8 @@ export function createHeatmap(React: ReactApi) {
     return columns
   }
 
-  return function Heatmap({ days, onPick, t, styles }: HeatmapProps) {
+  return function Heatmap({ days, onPick, locale, styles }: HeatmapProps) {
+  const t = useLocale(React, locale)
     const columns = React.useMemo(() => buildColumns(days), [days])
     const monthNames = String(t('monthNames') ?? '').split(',')
     const monthLabel = (key: string): string => monthNames[Number(key.slice(5, 7)) - 1] ?? ''

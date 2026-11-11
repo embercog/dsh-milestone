@@ -2,7 +2,9 @@
 // detail report blocks. While either report is still generating, the panel
 // polls /api/milestone/day every 5 seconds until both settle.
 import type * as React from 'react'
-import type { DayRecord, GenStatus, Translate } from './types.js'
+import type { DayRecord, GenStatus } from './types.js'
+import { useLocale } from './locale.js'
+import type { LocaleValue } from './locale.js'
 import type { MilestoneStyles } from './styles.js'
 import type { ReactApi } from './heatmap.js'
 
@@ -16,7 +18,7 @@ export type RequestJson = (path: string, init?: RequestInit) => Promise<unknown>
 export interface DayPanelProps {
   record: DayRecord
   onRefresh: (record: DayRecord) => Promise<void> | void
-  t: Translate
+  locale: React.Context<LocaleValue>
   styles: MilestoneStyles
 }
 
@@ -26,7 +28,7 @@ interface ReportBlockProps {
   text?: string
   onRegenerate?: () => void
   onGenerate?: () => void
-  t: Translate
+  locale: React.Context<LocaleValue>
   styles: MilestoneStyles
 }
 
@@ -39,7 +41,8 @@ function sortedModels(modelCalls: Record<string, number>): Array<[string, number
 export function createDayPanel(React: ReactApi, requestJson: RequestJson) {
   const h = React.createElement
 
-  function ReportBlock({ title, status, text, onRegenerate, onGenerate, t, styles }: ReportBlockProps) {
+  function ReportBlock({ title, status, text, onRegenerate, onGenerate, locale, styles }: ReportBlockProps) {
+    const t = useLocale(React, locale)
     const part = title === t('brief') ? 'brief' : 'detail'
     if (status === 'done') {
       const body = typeof text === 'string' && text.length > 0
@@ -70,7 +73,8 @@ export function createDayPanel(React: ReactApi, requestJson: RequestJson) {
         h('button', { type: 'button', style: styles.btn, disabled: onRegenerate === undefined, onClick: onRegenerate }, t('retry'))))
   }
 
-  return function DayPanel({ record, onRefresh, t, styles }: DayPanelProps) {
+  return function DayPanel({ record, onRefresh, locale, styles }: DayPanelProps) {
+  const t = useLocale(React, locale)
     const regenerating = React.useState(false)
     const busy = regenerating[0]
     const setBusy = regenerating[1]
@@ -196,7 +200,7 @@ export function createDayPanel(React: ReactApi, requestJson: RequestJson) {
         status: record.briefStatus,
         onRegenerate: busy ? undefined : () => { void regenerate('brief') },
         onGenerate: busy ? undefined : () => { void generate('brief') },
-        t, styles,
+        locale, styles,
       }),
       h(ReportBlock, {
         title: t('detail'),
@@ -204,7 +208,7 @@ export function createDayPanel(React: ReactApi, requestJson: RequestJson) {
         status: record.detailStatus,
         onRegenerate: busy ? undefined : () => { void regenerate('detail') },
         onGenerate: busy ? undefined : () => { void generate('detail') },
-        t, styles,
+        locale, styles,
       }))
   }
 }

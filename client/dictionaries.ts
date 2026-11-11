@@ -1,5 +1,5 @@
-// zh/en dictionaries for the milestones page, registered under the
-// 'dsh-milestone' namespace through the host locale service.
+// Pure zh/en dictionaries for the milestones page. Language selection is the
+// host locale service's job; this module never switches locales itself.
 import type { Dictionary } from './types.js'
 
 export const DICTIONARIES: Record<'zh' | 'en', Dictionary> = {

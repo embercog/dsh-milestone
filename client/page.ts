@@ -3,7 +3,9 @@
 // cwd tally accumulates from opened day records because the overview payload
 // carries no cwd field.
 import type * as React from 'react'
-import type { DayRecord, OverviewBody, Translate } from './types.js'
+import type { DayRecord, OverviewBody } from './types.js'
+import { useLocale } from './locale.js'
+import type { LocaleValue } from './locale.js'
 import type { MilestoneStyles } from './styles.js'
 import type { ReactApi } from './heatmap.js'
 import type { HeatmapProps } from './heatmap.js'
@@ -13,7 +15,7 @@ const OVERVIEW_PATH = '/api/milestone/overview'
 const DAY_PATH = '/api/milestone/day'
 
 interface PageProps {
-  t: Translate
+  locale: React.Context<LocaleValue>
   styles: MilestoneStyles
 }
 
@@ -36,7 +38,8 @@ export function createPage(
     return best
   }
 
-  return function Page({ t, styles }: PageProps) {
+  return function Page({ locale, styles }: PageProps) {
+  const t = useLocale(React, locale)
     const overviewState = React.useState<OverviewBody | null>(null)
     const overview = overviewState[0]
     const setOverview = overviewState[1]
@@ -142,7 +145,7 @@ export function createPage(
           h('div', { style: styles.tagCard },
             h('div', { style: { ...styles.tagValue, fontSize: 13 } }, topCwd === null ? '—' : topCwd[0]),
             h('div', { style: styles.tagLabel }, topCwd === null ? t('cwdUnknown') : t('topCwd')))),
-        h(Heatmap, { days: daysMap, onPick: (day: string) => { void pick(day) }, t, styles }),
+        h(Heatmap, { days: daysMap, onPick: (day: string) => { void pick(day) }, locale, styles }),
         h('div', { 'data-dsh-part': 'stats' },
           h('div', { style: { ...styles.statRow, marginTop: 12 } },
             h('div', { style: styles.statCard },
@@ -178,7 +181,7 @@ export function createPage(
               ? h('div', { style: styles.error }, t('emptyDay'))
               : dayRecord === null
                 ? h('div', { style: styles.loading }, t('loading'))
-                : h(DayPanel, { record: dayRecord, onRefresh: refreshDay, t, styles }))
+                : h(DayPanel, { record: dayRecord, onRefresh: refreshDay, locale, styles }))
           : null)
         : null)
   }

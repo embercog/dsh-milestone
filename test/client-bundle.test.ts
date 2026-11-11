@@ -28,4 +28,9 @@ describe('client bundle', () => {
     expect(source).toContain('data-dsh-plugin')
     expect(source.startsWith('"use strict";(()=>{')).toBe(true)
   })
+
+  it('registers the dictionary with the host locale service', () => {
+    expect(source).toContain('dsh-milestone: dictionaries')
+    expect(source).toContain('LocaleContext')
+  })
 })

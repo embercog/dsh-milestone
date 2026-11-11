@@ -2,7 +2,8 @@
 // Host half's fetch routes (/api/milestone/*). React is provided by the host
 // through the ModuleLoader factory's `require`, so this bundle never imports it.
 import type * as ReactNS from 'react'
-import { DICTIONARIES } from './i18n.js'
+import { DICTIONARIES } from './dictionaries.js'
+import { createLocaleContext } from './locale.js'
 import { createStyles } from './styles.js'
 import { createHeatmap } from './heatmap.js'
 import type { ReactApi } from './heatmap.js'
@@ -45,9 +46,16 @@ window.__ModuleLoader__.load({
     }
 
     const styles = createStyles()
+    const LocaleContext = createLocaleContext(React)
     const Heatmap = createHeatmap(React)
     const DayPanel = createDayPanel(React, requestJson)
     const Page = createPage(React, requestJson, Heatmap, DayPanel)
+
+    // Fallback when the host locale service is absent: resolve from the local
+    // dictionaries following the browser UI language.
+    const FALLBACK_LANG: 'zh' | 'en' =
+      typeof navigator !== 'undefined' && !String(navigator.language ?? '').startsWith('zh') ? 'en' : 'zh'
+    const localT = (key: string): string => DICTIONARIES[FALLBACK_LANG][key] ?? key
 
     // Sidebar icon; inherits the active/inactive colour like the digest icon.
     function PanelIcon({ size }: { size?: number }) {
@@ -86,10 +94,12 @@ window.__ModuleLoader__.load({
       inject: ['slots', 'locale'],
       apply(ctx: LoaderContext) {
         try {
+          // locale MUST stay declared in the factory's inject array: a bare
+          // property access on a non-injected service throws inside cordis.
           const locale = typeof ctx.get === 'function' ? ctx.get('locale') as
             | { register?: (ns: string, dicts: unknown) => unknown; bind?: (ns: string) => (key: string) => string }
             | undefined : undefined
-          let t: (key: string) => string = key => key
+          let t: (key: string) => string = localT
           if (locale !== undefined && typeof locale.register === 'function') {
             try {
               ctx.effect?.(() => locale.register?.(NS, DICTIONARIES), 'dsh-milestone: dictionaries')
@@ -99,7 +109,7 @@ window.__ModuleLoader__.load({
             }
           }
           const page = function MilestonesPage() {
-            return h(Page, { t, styles })
+            return h(LocaleContext.Provider, { value: { t } }, h(Page, { locale: LocaleContext, styles }))
           }
           const localeOptions: Record<string, unknown> = locale === undefined ? {} : { locale: NS }
           try {
