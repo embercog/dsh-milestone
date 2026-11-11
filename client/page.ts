@@ -3,13 +3,13 @@
 // cwd tally accumulates from opened day records because the overview payload
 // carries no cwd field.
 import type * as React from 'react'
-import type { DayRecord, OverviewBody } from './types.js'
-import { useLocale } from './locale.js'
-import type { LocaleValue } from './locale.js'
-import type { MilestoneStyles } from './styles.js'
-import type { ReactApi } from './heatmap.js'
-import type { HeatmapProps } from './heatmap.js'
-import type { DayPanelProps, RequestJson } from './daypanel.js'
+import type { DayRecord, OverviewBody } from './types.ts'
+import { useLocale } from './locale.ts'
+import type { LocaleValue } from './locale.ts'
+import type { MilestoneStyles } from './styles.ts'
+import type { ReactApi } from './heatmap.ts'
+import type { HeatmapProps } from './heatmap.ts'
+import type { DayPanelProps, RequestJson } from './daypanel.ts'
 
 const OVERVIEW_PATH = '/api/milestone/overview'
 const DAY_PATH = '/api/milestone/day'

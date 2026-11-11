@@ -2,9 +2,9 @@
 // week columns). `days` is a Map from `YYYY-MM-DD` to the day's user-message
 // count; picking a cell reports the day back through `onPick`.
 import type * as React from 'react'
-import type { MilestoneStyles } from './styles.js'
-import { useLocale } from './locale.js'
-import type { LocaleValue } from './locale.js'
+import type { MilestoneStyles } from './styles.ts'
+import { useLocale } from './locale.ts'
+import type { LocaleValue } from './locale.ts'
 
 export type ReactApi = typeof React
 

@@ -2,14 +2,14 @@
 // Host half's fetch routes (/api/milestone/*). React is provided by the host
 // through the ModuleLoader factory's `require`, so this bundle never imports it.
 import type * as ReactNS from 'react'
-import { DICTIONARIES, REGISTER_NS } from './locale.js'
-import { createLocaleContext } from './locale.js'
-import { createStyles } from './styles.js'
-import { createHeatmap } from './heatmap.js'
-import type { ReactApi } from './heatmap.js'
-import { createDayPanel } from './daypanel.js'
-import type { RequestJson } from './daypanel.js'
-import { createPage } from './page.js'
+import { DICTIONARIES, REGISTER_NS } from './locale.ts'
+import { createLocaleContext } from './locale.ts'
+import { createStyles } from './styles.ts'
+import { createHeatmap } from './heatmap.ts'
+import type { ReactApi } from './heatmap.ts'
+import { createDayPanel } from './daypanel.ts'
+import type { RequestJson } from './daypanel.ts'
+import { createPage } from './page.ts'
 
 declare const window: Window & {
   __ModuleLoader__: {

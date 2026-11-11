@@ -2,11 +2,11 @@
 // detail report blocks. While either report is still generating, the panel
 // polls /api/milestone/day every 5 seconds until both settle.
 import type * as React from 'react'
-import type { DayRecord, GenStatus } from './types.js'
-import { useLocale } from './locale.js'
-import type { LocaleValue } from './locale.js'
-import type { MilestoneStyles } from './styles.js'
-import type { ReactApi } from './heatmap.js'
+import type { DayRecord, GenStatus } from './types.ts'
+import { useLocale } from './locale.ts'
+import type { LocaleValue } from './locale.ts'
+import type { MilestoneStyles } from './styles.ts'
+import type { ReactApi } from './heatmap.ts'
 
 const DAY_PATH = '/api/milestone/day'
 const REGENERATE_PATH = '/api/milestone/regenerate'

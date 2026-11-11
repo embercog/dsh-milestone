@@ -1,8 +1,8 @@
 // Milestone-owned locale namespace and dictionaries, aligned with the
 // ui-chat client locale pattern (client/locale.ts as the single i18n source).
 import type * as React from 'react'
-import type { Translate } from './types.js'
-import type { ReactApi } from './heatmap.js'
+import type { Translate } from './types.ts'
+import type { ReactApi } from './heatmap.ts'
 
 /** Namespace for milestone copy. */
 export const NS = 'milestone'
