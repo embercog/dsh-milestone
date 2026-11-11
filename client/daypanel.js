@@ -1,0 +1,131 @@
+// Day detail panel: stats row, per-model bars, session list, then the brief and
+// detail report blocks. While either report is still generating, the panel
+// polls /api/milestone/day every 5 seconds until both settle.
+const DAY_PATH = '/api/milestone/day'
+const REGENERATE_PATH = '/api/milestone/regenerate'
+
+export function createDayPanel(React, requestJson) {
+  const h = React.createElement
+
+  function sortedModels(modelCalls) {
+    return Object.entries(modelCalls ?? {})
+      .filter(([, count]) => count > 0)
+      .sort((a, b) => b[1] - a[1])
+  }
+
+  function ReportBlock({ title, text, status, onRegenerate, t, styles }) {
+    if (status === 'done') {
+      const body = typeof text === 'string' && text.length > 0
+        ? text
+        : (typeof text === 'object' && text !== null ? JSON.stringify(text, null, 2) : '')
+      return h('div', { 'data-dsh-part': title === t('brief') ? 'brief' : 'detail', style: styles.sessionCard },
+        h('div', { style: styles.sessionTitle }, title),
+        body.length > 0
+          ? h('pre', { style: styles.pre }, body)
+          : h('div', { style: styles.statusDoneText }, t('emptyDay')))
+    }
+    if (status === 'generating') {
+      return h('div', { 'data-dsh-part': 'generating', style: styles.sessionCard },
+        h('div', { style: styles.sessionTitle }, title),
+        h('div', { style: styles.statusGenerating }, t('generating')))
+    }
+    return h('div', { 'data-dsh-part': 'failed', style: styles.sessionCard },
+      h('div', { style: styles.sessionTitle }, title),
+      h('div', { style: styles.statusFailed },
+        t('error'),
+        h('button', { type: 'button', style: styles.btn, onClick: onRegenerate }, t('retry'))))
+  }
+
+  return function DayPanel({ record, onRefresh, t, styles }) {
+    const regenerating = React.useState(false)
+    const busy = regenerating[0]
+    const setBusy = regenerating[1]
+
+    const regenerate = React.useCallback(async kind => {
+      setBusy(true)
+      try {
+        await requestJson(REGENERATE_PATH, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ date: record.day, kind }),
+        })
+        await onRefresh(record.day)
+      } catch {
+        // The poller picks up the new state either way; a failed POST surfaces
+        // through the still-failed status on the next refresh.
+      } finally {
+        setBusy(false)
+      }
+    }, [record.day, onRefresh, setBusy])
+
+    const poll = React.useCallback(async () => {
+      try {
+        const fresh = await requestJson(`${DAY_PATH}?date=${encodeURIComponent(record.day)}`)
+        onRefresh(fresh)
+      } catch {
+        // Transient poll failures are retried on the next tick.
+      }
+    }, [record.day, onRefresh])
+
+    const briefGenerating = record.briefStatus === 'generating'
+    const detailGenerating = record.detailStatus === 'generating'
+    React.useEffect(() => {
+      if (!briefGenerating && !detailGenerating) return undefined
+      const timer = setInterval(() => { void poll() }, 5000)
+      return () => clearInterval(timer)
+    }, [briefGenerating, detailGenerating, poll])
+
+    const stats = record.stats ?? {}
+    const models = sortedModels(stats.modelCalls)
+    const maxModel = models.length > 0 ? models[0][1] : 0
+    const sessions = Array.isArray(record.sessions) ? record.sessions : []
+
+    return h('div', { 'data-dsh-part': 'daypanel' },
+      h('div', { style: styles.sectionTitle }, record.day),
+      h('div', { style: styles.statRow },
+        h('div', { style: styles.statCard },
+          h('div', { style: styles.statValue }, String(stats.sessions ?? 0)),
+          h('div', { style: styles.statLabel }, t('statSessions'))),
+        h('div', { style: styles.statCard },
+          h('div', { style: styles.statValue }, String(stats.userMessages ?? 0)),
+          h('div', { style: styles.statLabel }, t('statUserMessages'))),
+        h('div', { style: styles.statCard },
+          h('div', { style: styles.statValue }, String(stats.toolCalls ?? 0)),
+          h('div', { style: styles.statLabel }, t('statToolCalls')))),
+      models.length > 0
+        ? h('div', { 'data-dsh-part': 'day-models', style: { marginTop: 12 } },
+          models.map(([model, count]) => h('div', { key: model, style: styles.barRow },
+            h('span', { style: styles.barName, title: model }, model),
+            h('div', { style: styles.barTrack },
+              h('div', { style: styles.barFill(maxModel > 0 ? (count / maxModel) * 100 : 0) })),
+            h('span', { style: styles.barCount }, String(count)))))
+        : null,
+      h('div', { 'data-dsh-part': 'day-sessions', style: { marginTop: 12 } },
+        h('div', { style: styles.sectionTitle }, `${t('sessionsTitle')} (${sessions.length})`),
+        sessions.length === 0
+          ? h('div', { style: styles.loading }, t('emptyDay'))
+          : sessions.map(session => h('div', { key: session.id, style: styles.sessionCard },
+            h('div', { style: styles.sessionTitle }, session.title ?? session.id),
+            h('div', { style: `${styles.meta} ${styles.mono}`.trim() }, session.cwd ?? ''),
+            Array.isArray(session.prompts) && session.prompts.length > 0
+              ? h('div', { style: { marginTop: 4 } },
+                h('div', { style: styles.statLabel }, t('prompts')),
+                h('ul', { style: styles.list },
+                  session.prompts.slice(0, 3).map((text, index) => h('li', { key: index }, text))))
+              : null))),
+      h(ReportBlock, {
+        title: t('brief'),
+        text: record.brief,
+        status: record.briefStatus,
+        onRegenerate: busy ? undefined : () => { void regenerate('brief') },
+        t, styles,
+      }),
+      h(ReportBlock, {
+        title: t('detail'),
+        text: record.detail,
+        status: record.detailStatus,
+        onRegenerate: busy ? undefined : () => { void regenerate('detail') },
+        t, styles,
+      }))
+  }
+}
