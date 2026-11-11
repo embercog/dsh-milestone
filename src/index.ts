@@ -3,7 +3,8 @@ import { Config, DEFAULT_CONFIG } from './config.js'
 import { generateBrief, generateDetail } from './generator.js'
 import type { PluginConfig } from './generator.js'
 import { GenQueue } from './queue.js'
-import { registerRoutes } from './routes.js'
+import { flushPending, registerRoutes } from './routes.js'
+import type { RegenerateRequest } from './routes.js'
 import { scanDayCorpus } from './scanner.js'
 import { MilestoneStore } from './store.js'
 import type { ProcessedEntry } from './types.js'
@@ -16,11 +17,14 @@ export function apply(ctx: Context, config: Partial<typeof DEFAULT_CONFIG> = {})
   const cfg = { ...DEFAULT_CONFIG, ...config } as typeof DEFAULT_CONFIG & PluginConfig
   const store = new MilestoneStore()
   let queue: GenQueue | undefined
+  // queue 挂载前到达的 regenerate 请求先缓冲，创建 queue 后 flush，不丢请求。
+  const pendingRegen: RegenerateRequest[] = []
   // 路由层通过 getter 懒取 store 与 queue：两者都在异步扫描流程里就绪后才可用。
   const deps = {
     getDay: (key: string) => store.getDay(key),
     listDays: () => store.listDays(),
     getQueue: () => queue,
+    pushPending: (entry: RegenerateRequest) => { pendingRegen.push(entry) },
   }
   // connection 未挂时 registerRoutes 内部返回 false 并提示，挂载后由 inject 回调补注册。
   registerRoutes(ctx, deps)
@@ -50,6 +54,7 @@ export function apply(ctx: Context, config: Partial<typeof DEFAULT_CONFIG> = {})
     }
     const detailDays = days.slice(0, cfg.detailPregenDays)
     queue = new GenQueue(ctx, cfg, store, { brief: generateBrief, detail: generateDetail })
+    flushPending(pendingRegen, queue)
     queue.enqueueDays(briefDays, ['brief'])
     queue.enqueueDays(detailDays, ['detail'])
     await queue.start()

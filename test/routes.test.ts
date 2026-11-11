@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { handleDay, handleOverview, handleRegenerate, registerRoutes } from '../src/routes.js'
-import type { RouteDeps } from '../src/routes.js'
+import { flushPending, handleDay, handleOverview, handleRegenerate, registerRoutes } from '../src/routes.js'
+import type { RegenerateRequest, RouteDeps } from '../src/routes.js'
 import type { DayRecord } from '../src/types.js'
 
 function makeRecord(day: string, overrides: Partial<DayRecord> = {}): DayRecord {
@@ -21,18 +21,20 @@ function makeRecord(day: string, overrides: Partial<DayRecord> = {}): DayRecord 
 interface FakeQueue {
   enqueued: Array<{ keys: string[]; kinds: string[] }>
   started: number
+  buffered: RegenerateRequest[]
 }
 
-function makeDeps(records: Record<string, DayRecord>, scanNote?: string) {
-  const queue: FakeQueue = { enqueued: [], started: 0 }
+function makeDeps(records: Record<string, DayRecord>, scanNote?: string, withQueue = true) {
+  const queue: FakeQueue = { enqueued: [], started: 0, buffered: [] }
   const deps: RouteDeps = {
     getDay: async (key) => records[key],
     listDays: () => Object.values(records),
     scanNote,
-    getQueue: () => ({
+    getQueue: withQueue ? () => ({
       enqueueDays: (keys, kinds) => { queue.enqueued.push({ keys, kinds }) },
       start: async () => { queue.started++ },
-    }),
+    }) : () => undefined,
+    pushPending: (entry) => { queue.buffered.push(entry) },
   }
   return { deps, queue }
 }
@@ -153,6 +155,31 @@ describe('milestone fetch routes', () => {
       }
       expect(queue.enqueued).toEqual([])
       expect(queue.started).toBe(0)
+    })
+
+    it('buffers the request when the queue is not mounted yet', async () => {
+      const { deps, queue } = makeDeps(records, undefined, false)
+      const response = await handleRegenerate(deps, { date: '2026-11-10', kind: 'detail' })
+      expect(response.status).toBe(200)
+      expect(await response.json()).toEqual({ ok: true })
+      expect(queue.buffered).toEqual([{ key: '2026-11-10', kind: 'detail' }])
+    })
+
+    it('flushes buffered requests into the queue once it mounts', () => {
+      const { queue } = makeDeps(records)
+      const pending: RegenerateRequest[] = [
+        { key: '2026-11-10', kind: 'brief' },
+        { key: '2026-11-09', kind: 'detail' },
+      ]
+      flushPending(pending, {
+        enqueueDays: (keys, kinds) => { queue.enqueued.push({ keys, kinds }) },
+        start: async () => { queue.started++ },
+      })
+      expect(pending).toEqual([])
+      expect(queue.enqueued).toEqual([
+        { keys: ['2026-11-10'], kinds: ['brief'] },
+        { keys: ['2026-11-09'], kinds: ['detail'] },
+      ])
     })
 
     it('still returns ok:true when the queue is not mounted yet', async () => {

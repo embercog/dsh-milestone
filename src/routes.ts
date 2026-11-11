@@ -3,16 +3,35 @@ import type { DayRecord } from './types.js'
 /** date 参数与 regenerate body 的合法格式。 */
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/
 
+type GenKindArg = 'brief' | 'detail'
+
+/** regenerate 请求在 queue 挂载前的缓冲条目。 */
+export interface RegenerateRequest {
+  key: string
+  kind: GenKindArg
+}
+
+/** 队列依赖的 GenQueue 子集。 */
+export interface QueueLike {
+  enqueueDays(keys: string[], kinds: GenKindArg[]): void
+  start(): Promise<void>
+}
+
 /** 路由依赖：store 的读取子集 + queue 的懒取取器（queue 由 apply 异步创建）。 */
 export interface RouteDeps {
   getDay(key: string): Promise<DayRecord | undefined>
   listDays(): DayRecord[]
-  getQueue(): { enqueueDays(keys: string[], kinds: GenKindArg[]): Promise<void> | void; start(): Promise<void> } | undefined
+  getQueue(): QueueLike | undefined
+  /** queue 未挂载时缓冲 regenerate 请求；宿主在 queue 创建后用 flushPending 消费。 */
+  pushPending?(entry: RegenerateRequest): void
   /** 扫描阶段的提示文案；undefined 时 overview 不携带该字段。 */
   scanNote?: string
 }
 
-type GenKindArg = 'brief' | 'detail'
+/** 把缓冲的 regenerate 请求灌入已挂载的队列并清空缓冲（宿主创建 queue 后调用一次）。 */
+export function flushPending(pending: RegenerateRequest[], queue: QueueLike): void {
+  for (const entry of pending.splice(0)) queue.enqueueDays([entry.key], [entry.kind])
+}
 
 /** 统一 JSON 错误响应（digest 同款形态）。 */
 export function jsonError(error: unknown, status = 500): Response {
@@ -75,7 +94,7 @@ export async function handleDay(deps: RouteDeps, date: string | null): Promise<R
 
 /**
  * POST /api/milestone/regenerate：入队一种生成并立即尝试消费。
- * queue 尚未挂载时静默跳过（apply 侧首轮扫描结束后的 start 会兜底消费）。
+ * queue 尚未挂载时经 pushPending 缓冲（apply 创建 queue 后 flush），不再静默丢弃。
  */
 export async function handleRegenerate(deps: RouteDeps, body: unknown): Promise<Response> {
   const input = body !== null && typeof body === 'object' ? body as Record<string, unknown> : {}
@@ -91,6 +110,8 @@ export async function handleRegenerate(deps: RouteDeps, body: unknown): Promise<
   if (queue) {
     queue.enqueueDays([date], [kind])
     void queue.start()
+  } else {
+    deps.pushPending?.({ key: date, kind })
   }
   return jsonOk({ ok: true })
 }
