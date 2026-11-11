@@ -7,3 +7,27 @@
 - insert:
     - id: dsh-milestone
       name: dsh-milestone
+
+# Plugin config defaults. The authoritative schema lives in src/config.ts
+# (schemastery); the values below mirror its defaults for reference so a
+# profile author can see what they get without reading the source.
+# PITFALL: timezone defaults to undefined (follows the host); leave it empty
+# unless day-boundary semantics must differ from the host clock.
+#
+# config:
+#   timezone: Asia/Shanghai        # IANA zone for day bucketing; empty = follow host
+#   scope: all                     # all | current-cwd
+#   includeSubagents: false        # count subagent sessions in the picture
+#   detailPregenDays: 7            # days of detail reports pre-generated up front
+#   maxSessionReads: 16            # sessions read per scan pass
+#   maxLogBytes: 33554430          # per-log read cap (~32 MiB, under default budget)
+#   scanBudgetMs: 25000            # wall-clock budget per scan pass
+#   yieldBetweenReads: true        # yield the event loop between session reads
+#   briefTokens: 256               # target size of the brief per-day report
+#   detailTokens: 2048             # target size of the detail per-day report
+#   queueRetry: 2                  # retries for failed queue jobs
+#   llm:
+#     provider:                    # empty = default route
+#     model:                       # empty = default model
+#     maxInputBytes: 524288        # cap on corpus bytes sent to the LLM
+#     timeoutMs: 180000            # per-request LLM timeout
