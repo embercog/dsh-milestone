@@ -81,7 +81,7 @@ export function createDayPanel(React: ReactApi, requestJson: RequestJson) {
     const stalled = React.useState(false)
     const pollStalled = stalled[0]
     const setPollStalled = stalled[1]
-    // 打开面板期间对同一 (day, kind) 只自动触发一次 regenerate。
+    // While the panel stays open, auto-trigger regenerate only once per (day, kind).
     const firedRef = React.useRef<Set<string>>(new Set())
 
     const regenerate = React.useCallback(async (kind: 'brief' | 'detail') => {
@@ -107,7 +107,7 @@ export function createDayPanel(React: ReactApi, requestJson: RequestJson) {
       await regenerate(kind)
     }, [record.day, regenerate])
 
-    // 点开尚未生成的天时自动补触发生成；去重保证同一 (day, kind) 只发一次。
+    // Auto-trigger generation when a not-yet-generated day is opened; dedupe keeps one request per (day, kind).
     React.useEffect(() => {
       const waiters: Array<Promise<unknown>> = []
       for (const kind of ['brief', 'detail'] as const) {
@@ -119,7 +119,7 @@ export function createDayPanel(React: ReactApi, requestJson: RequestJson) {
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ date: record.day, kind }),
         }).catch(() => {
-          // 触发失败时移出已发集合，下次进入该天还能补发。
+          // On a failed trigger, remove the key from the fired set so entering the day again can retry.
           firedRef.current.delete(key)
         }))
       }

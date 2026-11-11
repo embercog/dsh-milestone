@@ -5,22 +5,22 @@ import { projectSessionEvents } from './project.js'
 import type { ProjectEvent } from './project.js'
 import type { DayStats, GlobalCursor, ProcessedDay, ProcessedEntry, SessionUpsertEntry, StatsDelta } from './types.js'
 
-/** scanner 对宿主 ctx 的宽松结构类型：只声明实际用到的面，避免精确依赖 dsh 类型。 */
+/** Loose structural type of the host ctx for the scanner: only the faces actually used are declared, avoiding an exact dependency on dsh types. */
 export interface ScannerCtx {
   sessionQuery: {
     listSessions(scope?: undefined): Promise<Array<Record<string, any>>>
-    // 语义文档主路径：SessionEventSearchDocument = SessionEventRecord + text（无 model/role/tool/target）。
+    // Main semantic-document path: SessionEventSearchDocument = SessionEventRecord + text (no model/role/tool/target).
     filterEvents(sessionId: string, filters?: readonly unknown[]): Promise<unknown>
     listEvents?(id: string): Promise<unknown>
   }
   sessions?: { list(): Array<{ id: string }> }
   get?(key: string): unknown
   dshHomePath?: unknown
-  /** 测试或宿主可直接注入的日志索引；存在时跳过文件树遍历。 */
+  /** Log index injectable by tests or the host; when present the file-tree walk is skipped. */
   logIndex?: Map<string, { mtimeMs: number; sizeBytes: number }>
 }
 
-/** scanner 的成本预算配置面（来自 config.ts 的 DEFAULT_CONFIG）。 */
+/** The scanner cost-budget config face (from DEFAULT_CONFIG in config.ts). */
 export interface ScannerCfg {
   timezone?: string
   includeSubagents?: boolean
@@ -30,7 +30,7 @@ export interface ScannerCfg {
   yieldBetweenReads?: boolean
 }
 
-/** 一次扫描的结果：读/跳过计数、停止原因与被改写的天。 */
+/** One scan result: read/skip counts, stop reason and the days touched. */
 export interface ScanOutcome {
   scanned: number
   skipped: number
@@ -38,7 +38,7 @@ export interface ScanOutcome {
   daysTouched: string[]
 }
 
-/** 候选会话：listSessions 头部字段加上日志索引提供的字节与 mtime。 */
+/** Candidate session: listSessions header fields plus byte size and mtime from the log index. */
 export interface ScanCandidate {
   id: string
   title: string
@@ -48,21 +48,21 @@ export interface ScanCandidate {
   logMtimeMs?: number
 }
 
-/** 会话日志索引条目。 */
+/** One session log index entry. */
 interface LogIndexEntry {
   mtimeMs: number
   sizeBytes: number
 }
 
-/** sessionQuery 头部记录的宽松视图。 */
+/** Loose view of a sessionQuery header record. */
 interface HeaderRecord {
   header?: Record<string, any>
 }
 
 /**
- * 遍历 DSH 会话日志树，建立 sessionId → { mtimeMs, sizeBytes } 索引。
- * 只用存在性与大小，不读日志内容；任何错误都返回 undefined，让候选降级为
- * 创建时间与存活信号（语义同 session-digest 的 storeIndex）。
+ * Walk the DSH session log tree and build a sessionId to { mtimeMs, sizeBytes } index.
+ * Only existence and size are used, never log contents; any error returns undefined so candidates degrade to
+ * creation time plus the liveness signal (same semantics as the session-digest storeIndex).
  */
 export function logIndex(ctx: ScannerCtx): Map<string, LogIndexEntry> | undefined {
   if (ctx.logIndex instanceof Map) return ctx.logIndex as Map<string, LogIndexEntry>
@@ -88,7 +88,7 @@ export function logIndex(ctx: ScannerCtx): Map<string, LogIndexEntry> | undefine
           const stat = statSync(join(fallbackRoot, workspace, sessionId, 'session.v4.jsonl.zstd'))
           if (stat.isFile()) index.set(sessionId, { mtimeMs: stat.mtimeMs, sizeBytes: stat.size })
         } catch {
-          // 尚未落盘日志的会话由存活信号兜底
+          // Sessions without a written log yet fall back to the liveness signal.
         }
       }
     }
@@ -98,7 +98,7 @@ export function logIndex(ctx: ScannerCtx): Map<string, LogIndexEntry> | undefine
   }
 }
 
-/** 读取宿主的存活会话 id 集合，不可用时返回 undefined。 */
+/** Read the host live-session id set; undefined when unavailable. */
 function liveSessionIds(ctx: ScannerCtx): Set<string> | undefined {
   try {
     const sessions = typeof ctx.get === 'function' ? ctx.get('sessions') : ctx.sessions
@@ -109,22 +109,22 @@ function liveSessionIds(ctx: ScannerCtx): Set<string> | undefined {
   }
 }
 
-/** 读取游标里该会话的水位 mtime，兼容 Task 3 存量的纯数字值。 */
+/** Read the session watermark mtime from the cursor, compatible with Task 3 legacy bare-number values. */
 function processedMtime(cursor: GlobalCursor, id: string): number {
   const entry = cursor.processed[id]
   if (typeof entry === 'number') return entry
   return entry?.mtimeMs ?? 0
 }
 
-/** 取游标里该会话的上次投影记录；存量纯数字水位（无投影）返回 undefined。 */
+/** Fetch the session previous projection from the cursor; legacy bare-number watermarks (no projection) return undefined. */
 function asProcessedEntry(cursor: GlobalCursor, id: string): ProcessedEntry | undefined {
   const entry = cursor.processed[id]
   return entry && typeof entry === 'object' ? entry : undefined
 }
 
 /**
- * 三信号候选选择：今天创建 || 当前存活 || 日志 mtime 晚于上次处理水位。
- * 确定候选排前，其余按 mtime 新到旧；子代理会话默认排除。
+ * Three-signal candidate selection: created today, currently live, or log mtime newer than the last processed watermark.
+ * Determined candidates come first, the rest ordered by mtime newest-first; subagent sessions are excluded by default.
  */
 export function selectCandidates(
   ctx: ScannerCtx,
@@ -165,15 +165,15 @@ export function selectCandidates(
 }
 
 /**
- * sessionQuery 的 filterEvents 语义文档（SessionEventSearchDocument）→ ProjectEvent。
- * 真实字段：{ sessionId, seq, type, time, surface, text }；text 为已提取的语义文本。
+ * sessionQuery filterEvents semantic documents (SessionEventSearchDocument) mapped to ProjectEvent.
+ * Real fields: { sessionId, seq, type, time, surface, text }; text is the already-extracted semantic text.
  *
- * 已知缺口：query 投影不透出 model——它藏在原始事件 assistant/message 的 data 内，
- * 只能经 corpus 原始事件读取获得。此处不做虚构字段：normalize 不产出 model，
- * projectSessionEvents 因此对语义文档路径计不到 modelCalls；Task 8 联调时补法是
- * 在本层为 assistant/message 文档额外拉取原始事件 data.model（或宿主透出后接上），
- * 到时把 model 字段填入 ProjectEvent 即可，投影规则无需改动。
- * tool 名与文件路径从 tool/call 文档的 text（`name\n{json}`）解析，见 project.ts。
+ * Known gap: the query projection does not expose model; it lives inside the raw assistant/message event data and
+ * is only obtainable through corpus raw-event reads. No field is invented here: normalize produces no model,
+ * so projectSessionEvents cannot count modelCalls on the semantic-document path. The Task 8 fix is to
+ * also pull data.model from raw events for assistant/message documents at this layer (or wire it once the host exposes it),
+ * then fill the model field into ProjectEvent; the projection rules stay untouched.
+ * Tool names and file paths are parsed from tool/call document text (`name\n{json}`); see project.ts.
  */
 export function normalizeEvents(events: unknown): ProjectEvent[] {
   const list = Array.isArray(events) ? events : []
@@ -194,7 +194,7 @@ export function normalizeEvents(events: unknown): ProjectEvent[] {
   return out
 }
 
-/** 投影的 [bucket,count] 对 → 长度 48 的稀疏计数数组。 */
+/** Projection [bucket, count] pairs mapped to a sparse count array of length 48. */
 function denseHourBuckets(pairs: Array<[number, number]>): number[] {
   const buckets = new Array<number>(48).fill(0)
   for (const [bucket, count] of pairs) {
@@ -203,7 +203,7 @@ function denseHourBuckets(pairs: Array<[number, number]>): number[] {
   return buckets
 }
 
-/** 投影计数 → SessionUpsertEntry 携带的完整 counts（sessions 按每天一个计）。 */
+/** Projection counts mapped to the full counts a SessionUpsertEntry carries (sessions counts one per day). */
 function upsertCounts(counts: {
   userMessages: number
   toolCalls: number
@@ -221,17 +221,17 @@ function upsertCounts(counts: {
   }
 }
 
-/** 空的 stats 增量：全部数值由 upsert counts 携带，便于重放反向扣减。 */
+/** Empty stats delta: all numbers ride on the upsert counts, easing replay deduction. */
 function zeroDelta(): StatsDelta {
   return { sessions: 0, userMessages: 0, toolCalls: 0, modelCalls: {}, hourBuckets: [], files: [] }
 }
 
 /**
- * 全量增量扫描入口：三信号选候选，逐会话读取并投影，逐天 mergeDay 回写。
+ * Full incremental scan entry: pick candidates by the three signals, read and project each session, merge day by day.
  *
- * 防双算：每会话「上次投影的 counts + entry」持久化在 cursor.processed[id].days 里；
- * mergeDay 落盘后、游标写回前崩溃时，重启重放会从游标取上次投影作 previousById
- * 反向扣减，再累加本次投影，统计不双算。游标整体只在扫描收尾时一次性写回。
+ * Anti-double-count: each session previous projection counts and entry are persisted under cursor.processed[id].days;
+ * if a crash lands after mergeDay but before the cursor write-back, the restart replay takes the previous projection
+ * from the cursor as previousById, deducts it and adds this projection, so stats never double-count. The cursor is written back once, at scan completion only.
  */
 export async function scanDayCorpus(
   ctx: ScannerCtx,
@@ -252,7 +252,7 @@ export async function scanDayCorpus(
   let skipped = 0
   let stopped: ScanOutcome['stopped']
   const daysTouched = new Set<string>()
-  // 兼容 Task 3 存量游标：processed 值可能是纯数字水位，先收窄成对象形态再增量维护。
+  // Legacy Task 3 cursors: processed values may be bare-number watermarks, so narrow them to the object shape before incremental maintenance.
   const processed: Record<string, ProcessedEntry> = {}
   for (const [id, entry] of Object.entries(cursor.processed)) {
     const narrowed = asProcessedEntry(cursor, id)
@@ -268,8 +268,8 @@ export async function scanDayCorpus(
     if (cfg.yieldBetweenReads) await new Promise(resolve => setImmediate(resolve))
     let documents: unknown
     try {
-      // 主路径用 filterEvents 的语义文档（含 text）；空过滤器取全量文档，
-      // 日期归属由投影按事件 ts 分天处理。listEvents 只有 {type,time,surface} 等元数据。
+      // The main path uses filterEvents semantic documents (which carry text); an empty filter takes all documents,
+      // and day attribution is handled by the projection splitting on event ts. listEvents only has metadata like {type,time,surface}.
       documents = await ctx.sessionQuery.filterEvents(item.id, [])
     } catch {
       continue
@@ -277,13 +277,13 @@ export async function scanDayCorpus(
     reads++
     const projection = projectSessionEvents(
       item.id, item.title, item.cwd, normalizeEvents(documents), cfg.timezone)
-    // 空投影（无带 ts 的语义事件）也推进水位，避免这类会话每次启动都被重读。
+    // Empty projections (no semantic events with ts) still advance the watermark so such sessions are not re-read on every start.
     const nextDays: Record<string, ProcessedDay> = {}
     const previous = processed[item.id]
     for (const [day, p] of projection.entries) {
       const counts = upsertCounts(p.counts)
       const upsert: SessionUpsertEntry = { ...p.entry, counts }
-      // 重放防双算：游标里该会话当天的上次投影作 previousById，由 mergeDay 反向扣减。
+      // Replay anti-double-count: the session previous projection for that day comes from the cursor as previousById and mergeDay deducts it.
       const previousDay = previous?.days[day]
       const previousById = previousDay
         ? { [item.id]: { ...previousDay.entry, counts: { ...previousDay.counts } as DayStats } }
@@ -303,7 +303,7 @@ export async function scanDayCorpus(
   return { scanned, skipped, stopped, daysTouched: [...daysTouched] }
 }
 
-/** 扫描提前结束时的用户提示；正常跑完返回 undefined。 */
+/** User-facing note when a scan stops early; undefined after a complete run. */
 export function scanNoteText(outcome: Pick<ScanOutcome, 'scanned' | 'skipped' | 'stopped'>): string | undefined {
   if (outcome.stopped === undefined) return undefined
   const scanned = Math.max(0, outcome.scanned)

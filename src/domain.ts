@@ -28,7 +28,7 @@ const daySchema = z.object({
   briefAt: z.number().optional(), detailAt: z.number().optional(),
 }).strict()
 
-// 游标里的上次投影用宽松 schema：counts/entry 字段缺省归零兜底，schema 演进时旧值仍可读。
+// The cursor previous projection uses a loose schema: missing counts/entry fields fall back to zero, so old values stay readable across schema evolution.
 const processedDaySchema = z.object({
   counts: z.looseObject({
     sessions: z.number().default(0),
@@ -52,14 +52,14 @@ const processedEntrySchema = z.object({
 
 const cursorSchema = z.object({
   lastScanAt: z.number(),
-  // 值兼容 Task 3 存量的纯数字 mtime 水位：旧游标可读，不会因 schema 升级归零重扫。
+  // Values stay compatible with Task 3 legacy bare-number mtime watermarks: old cursors remain readable and a schema upgrade never resets them to a rescan.
   processed: z.record(z.string(), z.union([z.number(), processedEntrySchema])),
 }).strict()
 
 export const milestoneDomain = defineDomain({
   name: 'milestone', version: 1, layout: 'per-record',
   invalidRecords: 'backup-and-skip',
-  // initial 是介质尚无 global 时的取值；cursor schema 拒绝 null，满足 defineDomain 的往返约束。
+  // initial is the value when the medium has no global yet; the cursor schema rejects null, satisfying the defineDomain round-trip constraint.
   global: { schema: cursorSchema, initial: { lastScanAt: 0, processed: {} } satisfies GlobalCursor },
   tables: { days: domainTable<string, DayRecord>(daySchema) },
 })

@@ -3,7 +3,7 @@ import { dayKey, halfHourBucket, enumerateDays } from '../src/dayjs.js'
 
 describe('dayKey', () => {
   it('partitions by IANA zone day boundary', () => {
-    // 2026-11-10T17:00Z 是上海 11-11 01:00、UTC 11-10 17:00
+    // 2026-11-10T17:00Z is 2026-11-11 01:00 in Shanghai and 2026-11-10 17:00 UTC
     expect(dayKey(Date.UTC(2026, 10, 10, 17, 0), 'Asia/Shanghai')).toBe('2026-11-11')
     expect(dayKey(Date.UTC(2026, 10, 10, 17, 0), 'UTC')).toBe('2026-11-10')
   })

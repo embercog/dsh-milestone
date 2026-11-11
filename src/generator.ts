@@ -1,6 +1,6 @@
 import type { DayRecord } from './types.js'
 
-/** 插件配置形状（DEFAULT_CONFIG 的展开结果）。 */
+/** Plugin config shape (the spread result of DEFAULT_CONFIG). */
 export type PluginConfig = {
   briefTokens: number
   detailTokens: number
@@ -13,17 +13,17 @@ export type PluginConfig = {
   }
 }
 
-/** 每条 prompt/outcome 文本的裁剪上限，防止单条超长输入挤占预算。 */
+/** Clip limit per prompt/outcome text so one oversized line cannot eat the budget. */
 const MAX_LINE_CHARS = 800
 
-/** 解析出的模型路由：config 显式指定优先，其次跟随 profile 默认模型。 */
+/** Resolved model route: an explicit config value wins, otherwise the profile default model. */
 export interface ModelRoute {
   provider: string
   model: string
   source: 'config' | 'profile-default'
 }
 
-/** detail 报告的系统指令：沿用 session-digest 日报的结构约定，输入换成 milestone 的 sessions 投影。 */
+/** System instruction for the detail report: keeps the session-digest report structure with milestone session projections as input. */
 const DETAIL_SYSTEM = [
   '你是 DSH（DeepSeek Harness）的开发日志分析助手。',
   '输入是某一天全部会话的活动投影：开头是当日统计，之后每个会话一节，给出会话 id、标题、工作目录与时间范围，以及该会话当天的用户输入与 AI 返回要点（已剔除思考过程、harness 注入的上下文与序列化工具调用），末尾附文件汇总。',
@@ -32,15 +32,15 @@ const DETAIL_SYSTEM = [
   '提到会话时使用 8 位 id。全文控制在 800 字以内，不要复述输入原文。',
 ].join('\n')
 
-/** 求模型路由：llm.provider/model 未设则跟随默认（ctx.agentDefaultModel，可选到达）。 */
+/** Resolve the model route: unset llm.provider/model follows the default (ctx.agentDefaultModel, optional reach). */
 export function resolveModelRoute(ctx: any, cfg: PluginConfig): ModelRoute | undefined {
   const configuredProvider = typeof cfg.llm.provider === 'string' ? cfg.llm.provider.trim() : ''
   const configuredModel = typeof cfg.llm.model === 'string' ? cfg.llm.model.trim() : ''
   if (configuredProvider.length > 0 && configuredModel.length > 0) {
     return { provider: configuredProvider, model: configuredModel, source: 'config' }
   }
-  // 本插件不 inject agentDefaultModel，直接取属性会抛错；get 是受认可的访问方式，
-  // 缺服务时返回 undefined（与 session-digest 同款防御）。
+  // This plugin does not inject agentDefaultModel, so a bare property access throws; get is the sanctioned accessor
+  // and returns undefined when the service is absent (same defence as session-digest).
   const defaults = typeof ctx?.get === 'function' ? ctx.get('agentDefaultModel') : undefined
   try {
     const selection = defaults?.currentSelection?.()
@@ -49,12 +49,12 @@ export function resolveModelRoute(ctx: any, cfg: PluginConfig): ModelRoute | und
       return { provider: selection.provider, model: selection.model, source: 'profile-default' }
     }
   } catch {
-    // 默认模型服务不可用不能阻断生成。
+    // An unavailable default-model service must not block generation.
   }
   return undefined
 }
 
-/** 把调用方的取消信号与超时合并成一个 deadline 信号。 */
+/** Combine the caller abort signal and a timeout into one deadline signal. */
 function linkDeadline(signal: AbortSignal | undefined, timeoutMs: number) {
   const controller = new AbortController()
   const forward = () => controller.abort(signal?.reason)
@@ -74,13 +74,13 @@ function linkDeadline(signal: AbortSignal | undefined, timeoutMs: number) {
   }
 }
 
-/** 把一条文本裁剪到 MAX_LINE_CHARS，避免单条输入挤占整体预算。 */
+/** Clip one text to MAX_LINE_CHARS so a single line cannot eat the whole budget. */
 function clipLine(text: string): string {
   const clean = text.replace(/\s+/g, ' ').trim()
   return clean.length > MAX_LINE_CHARS ? `${clean.slice(0, MAX_LINE_CHARS)}…` : clean
 }
 
-/** 一个会话当天的投影文本：id、标题、目录、时间与 prompts/outcomes 要点，不含原始日志。 */
+/** A session projection text for the day: id, title, cwd, times and prompt/outcome highlights; no raw logs. */
 function sessionSection(session: DayRecord['sessions'][number]): string {
   const lines = [
     `会话 ${session.id.slice(0, 8)}（${session.title}，${session.cwd}）`,
@@ -92,8 +92,8 @@ function sessionSection(session: DayRecord['sessions'][number]): string {
 }
 
 /**
- * 组装输入文本并控制总字节：head 为当日统计（汇总计数），会话按从旧到新排列；
- * 超过 maxInputBytes 时按会话从旧到新逐个丢弃（保留最新的），并注明被裁掉的条数。
+ * Assemble the input text under a byte cap: head carries the day summary counts and sessions run oldest to newest;
+ * past maxInputBytes sessions are dropped oldest-first (the newest kept) with the dropped count noted.
  */
 export function fitActivityInput(record: DayRecord, maxInputBytes: number): string {
   const stats = record.stats
@@ -112,7 +112,7 @@ export function fitActivityInput(record: DayRecord, maxInputBytes: number): stri
   return `${head}\n\n${body}${suffix}`
 }
 
-/** 可选到达宿主的 llm 服务（digest 同款防御）。 */
+/** Optionally reached host llm service (same defence as digest). */
 function requireLlm(ctx: any): { prepareCall(options: Record<string, unknown>, signal: AbortSignal): Promise<any> } {
   const llm = typeof ctx?.get === 'function' ? ctx.get('llm') : undefined
   if (llm === undefined || typeof llm.prepareCall !== 'function') {
@@ -121,7 +121,7 @@ function requireLlm(ctx: any): { prepareCall(options: Record<string, unknown>, s
   return llm
 }
 
-/** 跑一次模型调用：流式收集 text-delta，检查 finish 状态，返回整段文本。 */
+/** Run one model call: collect text-delta chunks, check the finish state, return the full text. */
 async function runCall(
   call: any,
   prompt: string,
@@ -155,7 +155,7 @@ async function runCall(
   return text.trim()
 }
 
-/** 调用生成前的公共准备：路由、deadline、prepareCall。 */
+/** Shared preparation before a generation call: route, deadline, prepareCall. */
 async function prepareGeneration(ctx: any, cfg: PluginConfig, signal: AbortSignal | undefined, maxTokens: number) {
   const llm = requireLlm(ctx)
   const route = resolveModelRoute(ctx, cfg)
@@ -179,8 +179,8 @@ async function prepareGeneration(ctx: any, cfg: PluginConfig, signal: AbortSigna
 }
 
 /**
- * 生成一天的一句话简报。输入是该天 sessions 的投影与汇总计数（不含原始日志），
- * 超 maxInputBytes 时按会话从旧到新截断；输出预算 maxOutputTokens=cfg.briefTokens。
+ * Generate the one-line brief for a day. Input is the day session projections plus summary counts (no raw logs),
+ * clipped past maxInputBytes oldest-first; the output budget is maxOutputTokens = cfg.briefTokens.
  */
 export async function generateBrief(
   ctx: any,
@@ -199,8 +199,8 @@ export async function generateBrief(
 }
 
 /**
- * 生成一天的详细日报。结构沿用 session-digest 日报指令（system 级），输入为
- * milestone 的 sessions 投影；输出预算 maxOutputTokens=cfg.detailTokens。
+ * Generate the detailed report for a day. Structure follows the session-digest report instruction (system level),
+ * with milestone session projections as input; the output budget is maxOutputTokens = cfg.detailTokens.
  */
 export async function generateDetail(
   ctx: any,

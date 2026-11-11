@@ -64,7 +64,7 @@ describe('GenQueue', () => {
       'brief:2026-11-11', 'brief:2026-11-10', 'brief:2026-11-09',
     ])
     expect(gen.brief).toHaveBeenCalledTimes(3)
-    // 去重：同一天同一种重复入队只执行一次。
+    // Dedupe: repeating the same (day, kind) enqueue runs only once.
     queue.enqueueDays(['2026-11-09'], ['brief'])
     queue.enqueueDays(['2026-11-09'], ['brief'])
     await queue.start()
@@ -98,7 +98,7 @@ describe('GenQueue', () => {
     queue.enqueueDays(['2026-11-11', '2026-11-10'], ['brief'])
     await drain(queue)
     expect(records['2026-11-11'].briefStatus).toBe('failed')
-    // 失败的天：首次尝试 + queueRetry 次重试。
+    // Failed day: first attempt plus queueRetry retries.
     const failedDayCalls = gen.brief.mock.calls.filter(([, , record]) => record.day === '2026-11-11')
     expect(failedDayCalls).toHaveLength(3)
     expect(order).toContain('brief:2026-11-10')
@@ -118,7 +118,7 @@ describe('GenQueue', () => {
     const queue = new GenQueue(undefined as any, { queueRetry: 2 } as any, store, gen)
     queue.enqueueDays(['2026-11-11', '2026-11-10', '2026-11-09'], ['brief'])
     const running = queue.start()
-    // 等第一项进入 generating 后停止。
+    // Wait until the first item is generating, then stop.
     await vi.waitFor(() => expect(records['2026-11-11'].briefStatus).toBe('generating'))
     queue.stop()
     release?.()
@@ -126,7 +126,7 @@ describe('GenQueue', () => {
     expect(order).toEqual(['brief:2026-11-11'])
     expect(records['2026-11-10'].briefStatus).toBe('pending')
     expect(records['2026-11-09'].briefStatus).toBe('pending')
-    // 重新 start 继续处理剩余项。
+    // A fresh start continues with the remaining items.
     await queue.start()
     expect(order).toEqual(['brief:2026-11-11', 'brief:2026-11-10', 'brief:2026-11-09'])
     expect(records['2026-11-09'].briefStatus).toBe('done')

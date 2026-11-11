@@ -1,7 +1,7 @@
 import { dayKey, halfHourBucket } from './dayjs.js'
 import type { DaySessionEntry } from './types.js'
 
-/** scanner 投影输入的松散事件类型：sessionQuery 原始记录经 normalize 后的形状。 */
+/** Loose event type fed to the scanner projection: the shape of a sessionQuery raw record after normalization. */
 export interface ProjectEvent {
   type: string
   ts?: number
@@ -12,7 +12,7 @@ export interface ProjectEvent {
   target?: string[]
 }
 
-/** 单会话单天的投影值：entry 本体加上重放防双算用的完整计数。 */
+/** Projection of one session on one day: the entry itself plus full counts used for replay reverse-deduction. */
 export interface ProjectionDay {
   entry: DaySessionEntry
   counts: {
@@ -24,21 +24,21 @@ export interface ProjectionDay {
   }
 }
 
-/** 单会话的投影：dayKey → 当天的 entry 与计数。 */
+/** Projection of one session: dayKey mapped to that day entry and counts. */
 export interface SessionProjection {
   entries: Map<string, ProjectionDay>
 }
 
-/** 文本截断长度：prompts 与 outcomes 一致。 */
+/** Text clip length; the same limit applies to prompts and outcomes. */
 const CLIP_LIMIT = 240
 
-/** prompts/outcomes 每天每会话的条数上限，超出丢最旧。 */
+/** Per-session-per-day entry cap for prompts/outcomes; overflow drops the oldest. */
 const MAX_TEXT_ITEMS = 3
 
-/** files 每天的去重条数上限。 */
+/** Per-day deduplicated cap for files. */
 const MAX_FILES = 12
 
-/** 用户角色里 harness 注入而非真人输入的前缀判据，沿用 session-digest 的列表。 */
+/** Prefix test for harness-injected user-role text rather than a human prompt; the list follows session-digest. */
 const INJECTED_USER_PREFIXES = [
   'current runtime context',
   '<system-reminder>',
@@ -47,42 +47,42 @@ const INJECTED_USER_PREFIXES = [
   'updated instructions from:',
 ]
 
-/** assistant 序列化工具调用（`name {json}`）而非正文的形态判据。 */
+/** Shape test for a serialized assistant tool call (`name {json}`) rather than prose. */
 const TOOL_CALL_PROSE_RE = /^[a-z][a-z0-9_]*\s*\{/
 
-/** 是否为 harness 注入的用户文本（判据沿用 digest 的 filterInjectedUserText）。 */
+/** Whether the user text was injected by the harness (same test as the digest filterInjectedUserText). */
 export function isInjectedUserText(text: string): boolean {
   const lower = text.toLowerCase()
   return INJECTED_USER_PREFIXES.some(prefix => lower.startsWith(prefix))
 }
 
-/** 是否为 assistant 的序列化工具调用文本（判据沿用 digest 的 filterToolCallProse）。 */
+/** Whether the assistant text is a serialized tool call (same test as the digest filterToolCallProse). */
 export function isToolCallProse(text: string): boolean {
   return TOOL_CALL_PROSE_RE.test(text)
 }
 
-/** 压缩空白后截断到 limit，超长以省略号收尾（语义同 digest 的 clip）。 */
+/** Collapse whitespace and clip to limit, ending overly long text with an ellipsis (same semantics as the digest clip). */
 export function clip(text: string, limit = CLIP_LIMIT): string {
   const normalized = text.replace(/\s+/g, ' ').trim()
   return normalized.length > limit ? `${normalized.slice(0, limit - 1)}…` : normalized
 }
 
-/** 是否为用户消息事件。 */
+/** Whether the event is a user message. */
 function isUserEvent(event: ProjectEvent): boolean {
   return event.type === 'user/message' || event.role === 'user'
 }
 
-/** 是否为 assistant 可见文本事件。 */
+/** Whether the event carries visible assistant text. */
 function isAssistantEvent(event: ProjectEvent): boolean {
   return event.type === 'assistant/message' || event.role === 'assistant'
 }
 
-/** 是否为工具调用事件。 */
+/** Whether the event is a tool call. */
 function isToolEvent(event: ProjectEvent): boolean {
   return event.type === 'tool/call' || event.type === 'tool'
 }
 
-/** 从工具调用参数对象提取文件路径（键集沿用 digest 的 filePathsOf）。 */
+/** Extract file paths from a tool-call arguments object (same key set as the digest filePathsOf). */
 function filePathsOfArgs(args: Record<string, unknown>): string[] {
   const paths: string[] = []
   for (const key of ['file_path', 'filePath', 'path', 'notebook_path']) {
@@ -102,10 +102,10 @@ function filePathsOfArgs(args: Record<string, unknown>): string[] {
   return paths
 }
 
-/** 只有这些工具名的文件路径会计入 files（判据同 digest），bash 等其余工具不产出路径。 */
+/** Only file paths from these tool names count toward files (same set as digest); bash and other tools contribute none. */
 const FILE_TOOLS = new Set(['write', 'edit', 'read', 'glob', 'grep', 'present'])
 
-/** 事件自身未带 target 时，从 tool/call 文本（`name\n{json}`）解析文件路径。 */
+/** When the event carries no target, parse the file path from the tool/call text (`name\n{json}`). */
 function targetPathsOf(event: ProjectEvent): string[] {
   if (Array.isArray(event.target) && event.target.length > 0) {
     return event.target.filter(path => !path.startsWith('('))
@@ -128,7 +128,7 @@ function targetPathsOf(event: ProjectEvent): string[] {
   return []
 }
 
-/** 单会话单天的累加器内部结构。 */
+/** Internal accumulator for one session on one day. */
 interface DayAccumulator {
   entry: DaySessionEntry
   counts: {
@@ -142,12 +142,12 @@ interface DayAccumulator {
 }
 
 /**
- * 纯函数：把一个会话的事件流投影成按 dayKey 分组的逐日条目与计数。
+ * Pure function: project a session event stream into per-day entries and counts grouped by dayKey.
  *
- * 规则：用户消息过滤 harness 注入后计入 prompts（每天每会话最多 3 条，截 240 字）；
- * assistant 正文计 outcomes（同上限），带 model 的 assistant 事件计 modelCalls；
- * tool/call 计 toolCalls 并把 target 路径去重计入 files（上限 12/天）；每个事件的
- * ts 计入 halfHourBucket；会话跨天按 dayKey 拆成独立 entry（startedAt 为当天首事件）。
+ * Rules: user messages count toward prompts after harness-injection filtering (at most 3 per session per day, clipped to 240 chars);
+ * assistant prose counts toward outcomes (same caps), and assistant events carrying a model count toward modelCalls;
+ * tool/call events count toward toolCalls and their target paths dedupe into files (12 per day); every event ts lands in
+ * a half-hour bucket; a session spanning days splits into one entry per dayKey (startedAt is that day first event).
  */
 export function projectSessionEvents(
   sessionId: string,

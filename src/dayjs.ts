@@ -26,7 +26,7 @@ export function dayKey(epochMs: number, timezone?: string): string {
 
 export function halfHourBucket(epochMs: number, timezone?: string): number {
   const parts = partsOf(epochMs, timezone)
-  // en-CA 个别环境下 hour 可能返回 '24'，归 0 防御
+  // Some en-CA environments return the hour 24; clamp it to 0 defensively
   const hourRaw = Number(parts.get('hour'))
   const hour = hourRaw === 24 ? 0 : hourRaw
   const minute = Number(parts.get('minute'))
@@ -35,7 +35,7 @@ export function halfHourBucket(epochMs: number, timezone?: string): number {
 
 export function enumerateDays(fromKey: string, toKey: string): string[] {
   const out: string[] = []
-  // dayKey 循环推进：以 UTC 正午为锚避免 DST 边界抖动
+  // Advancing dayKey in a loop: anchored at UTC noon to avoid DST boundary jitter
   let t = Date.UTC(Number(fromKey.slice(0, 4)), Number(fromKey.slice(5, 7)) - 1, Number(fromKey.slice(8, 10)), 12)
   const end = Date.UTC(Number(toKey.slice(0, 4)), Number(toKey.slice(5, 7)) - 1, Number(toKey.slice(8, 10)), 12)
   for (; t <= end; t += 86400000) out.push(dayKey(t))

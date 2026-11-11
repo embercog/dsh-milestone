@@ -3,10 +3,10 @@ import type { Domain, KvTable } from '@deepseek-ai/dsh-storage-domain'
 import { milestoneDomain } from './domain.js'
 import type { DayRecord, DayStats, GlobalCursor, PreviousById, SessionUpsertEntry, StatsDelta } from './types.js'
 
-/** files 去重合并的上限，超出后截断最旧的条目。 */
+/** Dedup cap when merging files; overflow trims the oldest entries. */
 const MAX_FILES = 200
 
-/** 空的一天记录：生成字段均处于 pending。 */
+/** Empty day record: every generated field starts pending. */
 export function emptyDay(day: string): DayRecord {
   return {
     day,
@@ -20,18 +20,18 @@ export function emptyDay(day: string): DayRecord {
   }
 }
 
-/** 稀疏增量数组按位累加到 48 桶目标上。 */
+/** Add a sparse delta array into a 48-bucket target position by position. */
 function addHourBuckets(target: number[], delta: number[]): number[] {
   for (let i = 0; i < delta.length && i < target.length; i++) target[i] += delta[i] ?? 0
   return target
 }
 
-/** Record 计数逐 key 累加。 */
+/** Add Record counts key by key. */
 function addModelCalls(target: Record<string, number>, delta: Record<string, number>): void {
   for (const [key, value] of Object.entries(delta)) target[key] = (target[key] ?? 0) + value
 }
 
-/** 数值字段逐项累加或扣减（扣减处由调用方保证不为负）。 */
+/** Add or deduct each numeric field (callers guarantee deductions never go negative). */
 function addNumbers(target: DayStats, delta: DayStats): void {
   target.sessions += delta.sessions
   target.userMessages += delta.userMessages
@@ -39,11 +39,11 @@ function addNumbers(target: DayStats, delta: DayStats): void {
 }
 
 /**
- * merge 的纯核心：把一份 stats 增量与若干会话投影并入旧记录。
+ * Pure core of merge: fold a stats delta and session projections into the previous record.
  *
- * previousById 携带同 sessionId 上一次投影的 counts：upsert 已存在的会话时先按旧
- * counts 反向扣减、再累加新投影，保证重放不双算。生成字段（brief/detail 及其
- * 状态与时间戳）原样保留。旧记录不被原地修改。
+ * previousById carries the previous projection counts for the same sessionId: when upserting an existing session the old
+ * counts are deducted first and the new projection added, so replays never double-count. Generated fields (brief/detail
+ * with their status and timestamps) are preserved as-is. The previous record is never mutated in place.
  */
 export function mergeDayRecord(
   oldRecord: DayRecord | undefined,
@@ -68,7 +68,7 @@ export function mergeDayRecord(
   const sessions = old.sessions.filter(session =>
     !upserts.some(upsert => upsert.id === session.id))
   for (const upsert of upserts) {
-    // 重放防双算：先减上一次投影的计数，再加本次投影。
+    // Replay anti-double-count: deduct the previous projection first, then add the new one.
     const previous = previousById[upsert.id]
     if (previous) {
       stats.sessions = Math.max(0, stats.sessions - previous.counts.sessions)
@@ -99,13 +99,13 @@ export function mergeDayRecord(
 }
 
 /**
- * milestone domain 的 IO 包装：open 挂载 domain（close 交给 ctx.effect 卸载），
- * 读写转发到 days 表与 global；mergeDay 委托纯函数 mergeDayRecord。
+ * IO wrapper around the milestone domain: open mounts the domain (close is handed to ctx.effect for teardown),
+ * reads and writes forward to the days table and global; mergeDay delegates to the pure mergeDayRecord.
  */
 export class MilestoneStore {
   private domain?: Domain<typeof milestoneDomain>
 
-  /** 打开 milestone domain，并把 domain.close 注册为 ctx 卸载副作用。 */
+  /** Open the milestone domain and register domain.close as a ctx disposal effect. */
   async open(ctx: Context): Promise<void> {
     const facility = ctx.storageDomain
     const domain = await facility.open(milestoneDomain)
@@ -127,24 +127,24 @@ export class MilestoneStore {
     return domain.table('days')
   }
 
-  /** 读取一天记录，缺失时返回 undefined。 */
+  /** Read one day record; undefined when missing. */
   async getDay(key: string): Promise<DayRecord | undefined> {
     return this.days().get(key)
   }
 
-  /** 全表快照（内存读，无额外 IO）：overview 聚合用。 */
+  /** Snapshot of the whole table (in-memory read, no extra IO); used by the overview aggregation. */
   listDays(): DayRecord[] {
     return [...this.days().entries()].map(([, record]) => record)
   }
 
-  /** 覆盖写入一天记录。 */
+  /** Overwrite one day record. */
   async putDay(record: DayRecord): Promise<void> {
     await this.days().put(record.day, record)
   }
 
   /**
-   * 增量并入一天记录：statsDelta 数值累加，sessionUpserts 按 id upsert（重放扣减
- * 由 previousById 提供，通常来自 scanner 维护的每会话上次投影计数）。
+   * Merge a delta into one day record: statsDelta numbers accumulate and sessionUpserts upsert by id (the replay deduction
+ * comes from previousById, normally the per-session previous projection counts kept by the scanner).
    */
   async mergeDay(
     key: string,
@@ -158,17 +158,17 @@ export class MilestoneStore {
     return next
   }
 
-  /** 读取全局游标（未写入过时为 domain initial）。 */
+  /** Read the global cursor (the domain initial when nothing was written yet). */
   async getCursor() {
     return this.domain!.global.get()
   }
 
-  /** 覆盖写入全局游标。 */
+  /** Overwrite the global cursor. */
   async putCursor(cursor: GlobalCursor): Promise<void> {
     await this.domain!.global.set(cursor)
   }
 
-  /** 关闭 domain；常规卸载路径由 ctx.effect 驱动，close 幂等。 */
+  /** Close the domain; the normal teardown path goes through ctx.effect and close is idempotent. */
   async close(): Promise<void> {
     const domain = this.domain
     this.domain = undefined

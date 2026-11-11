@@ -1,39 +1,39 @@
 import type { DayRecord } from './types.js'
 
-/** date 参数与 regenerate body 的合法格式。 */
+/** Accepted format for the date parameter and the regenerate body. */
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/
 
 type GenKindArg = 'brief' | 'detail'
 
-/** regenerate 请求在 queue 挂载前的缓冲条目。 */
+/** Buffered regenerate request from before the queue mounts. */
 export interface RegenerateRequest {
   key: string
   kind: GenKindArg
 }
 
-/** 队列依赖的 GenQueue 子集。 */
+/** The GenQueue subset the routes depend on. */
 export interface QueueLike {
   enqueueDays(keys: string[], kinds: GenKindArg[]): void
   start(): Promise<void>
 }
 
-/** 路由依赖：store 的读取子集 + queue 的懒取取器（queue 由 apply 异步创建）。 */
+/** Route dependencies: the store read subset plus a lazy queue getter (apply creates the queue asynchronously). */
 export interface RouteDeps {
   getDay(key: string): Promise<DayRecord | undefined>
   listDays(): DayRecord[]
   getQueue(): QueueLike | undefined
-  /** queue 未挂载时缓冲 regenerate 请求；宿主在 queue 创建后用 flushPending 消费。 */
+  /** Buffer regenerate requests while the queue is unmounted; the host drains them with flushPending once the queue exists. */
   pushPending?(entry: RegenerateRequest): void
-  /** 扫描阶段的提示文案；overview 取其返回值，undefined 时不携带该字段。 */
+  /** Scan-phase note text; overview uses its return value and omits the field when undefined. */
   scanNote?: () => string | undefined
 }
 
-/** 把缓冲的 regenerate 请求灌入已挂载的队列并清空缓冲（宿主创建 queue 后调用一次）。 */
+/** Pour buffered regenerate requests into the mounted queue and empty the buffer (the host calls this once after creating the queue). */
 export function flushPending(pending: RegenerateRequest[], queue: QueueLike): void {
   for (const entry of pending.splice(0)) queue.enqueueDays([entry.key], [entry.kind])
 }
 
-/** 统一 JSON 错误响应（digest 同款形态）。 */
+/** Uniform JSON error response (same shape as digest). */
 export function jsonError(error: unknown, status = 500): Response {
   const message = error instanceof Error ? error.message : String(error)
   return Response.json({ error: { code: 'MILESTONE_FAILED', message } }, {
@@ -46,7 +46,7 @@ function jsonOk(value: unknown): Response {
   return Response.json(value, { headers: { 'cache-control': 'no-store' } })
 }
 
-/** GET /api/milestone/overview：只读已落盘天记录的聚合，不触发扫描。 */
+/** GET /api/milestone/overview: read-only aggregation of persisted day records; never triggers a scan. */
 export async function handleOverview(deps: RouteDeps): Promise<Response> {
   const records = deps.listDays()
   const totalsModelCalls: Record<string, number> = {}
@@ -83,7 +83,7 @@ export async function handleOverview(deps: RouteDeps): Promise<Response> {
   return jsonOk(body)
 }
 
-/** GET /api/milestone/day?date=YYYY-MM-DD：DayRecord 直出，非法 400，缺失 404。 */
+/** GET /api/milestone/day?date=YYYY-MM-DD: returns the DayRecord directly; 400 on invalid dates, 404 when missing. */
 export async function handleDay(deps: RouteDeps, date: string | null): Promise<Response> {
   if (!date || !DAY_RE.test(date)) {
     return jsonError(new Error(`invalid date: ${date ?? '(missing)'}`), 400)
@@ -94,8 +94,8 @@ export async function handleDay(deps: RouteDeps, date: string | null): Promise<R
 }
 
 /**
- * POST /api/milestone/regenerate：入队一种生成并立即尝试消费。
- * queue 尚未挂载时经 pushPending 缓冲（apply 创建 queue 后 flush），不再静默丢弃。
+ * POST /api/milestone/regenerate: enqueue one generation and try to consume it immediately.
+ * While the queue is unmounted the request buffers via pushPending (flushed once apply creates the queue) instead of being silently dropped.
  */
 export async function handleRegenerate(deps: RouteDeps, body: unknown): Promise<Response> {
   const input = body !== null && typeof body === 'object' ? body as Record<string, unknown> : {}
@@ -117,14 +117,14 @@ export async function handleRegenerate(deps: RouteDeps, body: unknown): Promise<
   return jsonOk({ ok: true })
 }
 
-/** 三个路径常量，与注册顺序一致。 */
+/** The three path constants, matching the registration order. */
 export const OVERVIEW_PATH = '/api/milestone/overview'
 export const DAY_PATH = '/api/milestone/day'
 export const REGENERATE_PATH = '/api/milestone/regenerate'
 
 /**
- * 在共享的认证通道上注册三个数据路由：ctx.inject 等待 connection 挂载后再注册，
- * 避免 apply 早于 connection 激活时静默 404。返回是否已当场注册完成。
+ * Register the three data routes on the shared authenticated channel: ctx.inject waits for connection to mount before registering,
+ * avoiding silent 404s when apply activates before connection. Returns whether registration completed on the spot.
  */
 export function registerRoutes(ctx: any, deps: RouteDeps): boolean {
   if (typeof ctx.inject !== 'function') return false

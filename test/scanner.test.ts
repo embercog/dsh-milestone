@@ -4,7 +4,7 @@ import type { GlobalCursor, ProcessedEntry, SessionUpsertEntry } from '../src/ty
 
 const TZ = 'Asia/Shanghai'
 const TODAY_UTC = (() => {
-  // 今天的本地日：用 UTC 正午锚取当天，再换算成毫秒即可（候选只做 dayKey 比较）。
+  // Today local day: anchor at UTC noon, pick that day, then convert to ms (candidates only compare dayKeys).
   const now = new Date()
   return Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 12)
 })()
@@ -129,7 +129,7 @@ describe('scanDayCorpus', () => {
     expect(call.upserts[0].counts.userMessages).toBe(1)
     expect(call.upserts[0].counts.toolCalls).toBe(1)
     expect(call.upserts[0].counts.files).toEqual(['/w/a.ts'])
-    // query 投影不透出 model，modelCalls 留待 Task 8 从原始事件 data 补齐。
+    // The query projection exposes no model, so modelCalls wait for Task 8 to fill from raw event data.
     expect(call.upserts[0].counts.modelCalls).toEqual({})
     expect(call.previousById).toEqual({})
     const saved = store.getSavedCursor()!
@@ -146,7 +146,7 @@ describe('scanDayCorpus', () => {
       lastScanAt: 1,
       processed: { s1: { mtimeMs: 100, days: { '2026-11-11': { counts, entry: priorEntry } } }, legacy: 42 },
     })
-    // 存量数字水位的会话不再触发 mtime 信号，但今天创建仍会扫描；previousById 照常携带旧投影。
+    // A session with a legacy numeric watermark no longer fires the mtime signal but still scans when created today; previousById carries the old projection as usual.
     const ctx = {
       sessionQuery: {
         listSessions: async () => [{ header: { id: 's1', title: 'T', cwd: '/w', createdAt: D1_0905 } }],
@@ -157,7 +157,7 @@ describe('scanDayCorpus', () => {
     const call = store.merged[0]
     expect(call.previousById.s1).toBeDefined()
     expect(call.previousById.s1!.counts.userMessages).toBe(1)
-    // 存量数字水位的会话在游标里被提升为对象形态并保留水位。
+    // A session with a legacy numeric watermark is promoted to the object shape in the cursor with its watermark preserved.
     expect(store.getSavedCursor()!.processed.legacy).toEqual({ mtimeMs: 42, days: {} })
   })
 
@@ -183,7 +183,7 @@ describe('scanDayCorpus', () => {
       lastScanAt: 1,
       processed: { s1: { mtimeMs: 100, days: { '2026-11-11': { counts, entry: priorEntry } } } },
     })
-    // 新增了一条用户消息：重放应带上旧投影扣减，再累加新投影。
+    // One user message was added: the replay must deduct the old projection first, then add the new one.
     const events = [...fixtureEvents, { type: 'user/message', time: D1_0905 + 600_000, text: '问题二' }]
     await scanDayCorpus(scanCtx(events), { timezone: TZ, maxSessionReads: 4, maxLogBytes: 1000, scanBudgetMs: 1000 }, store)
     const call = store.merged[0]

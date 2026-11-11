@@ -17,11 +17,11 @@ export function apply(ctx: Context, config: Partial<typeof DEFAULT_CONFIG> = {})
   const cfg = { ...DEFAULT_CONFIG, ...config } as typeof DEFAULT_CONFIG & PluginConfig
   const store = new MilestoneStore()
   let queue: GenQueue | undefined
-  // queue 挂载前到达的 regenerate 请求先缓冲，创建 queue 后 flush，不丢请求。
+  // regenerate requests arriving before the queue mounts are buffered and flushed once it exists; no request is lost.
   const pendingRegen: RegenerateRequest[] = []
-  // 扫描提前结束时的提示；overview 经 getter 懒取，扫描完成前为 undefined。
+  // Note for a scan that stopped early; overview reads it lazily through a getter and it stays undefined until the scan finishes.
   let lastScanNote: string | undefined
-  // 路由层通过 getter 懒取 store 与 queue：两者都在异步扫描流程里就绪后才可用。
+  // The route layer reaches the store and queue lazily through getters: neither is ready until the async scan flow sets them up.
   const deps = {
     getDay: (key: string) => store.getDay(key),
     listDays: () => store.listDays(),
@@ -29,10 +29,10 @@ export function apply(ctx: Context, config: Partial<typeof DEFAULT_CONFIG> = {})
     pushPending: (entry: RegenerateRequest) => { pendingRegen.push(entry) },
     scanNote: () => lastScanNote,
   }
-  // connection 未挂时 registerRoutes 内部返回 false 并提示，挂载后由 inject 回调补注册。
+  // When connection is not mounted registerRoutes returns false with a note; the inject callback registers later once it mounts.
   registerRoutes(ctx, deps)
-  // open 是异步的，effect 必须在成功后注册；注册之前的卸载由 storage domain
-  // facility 自己的卸载兜底（Task 3 审查已确认），此处可接受。
+  // open is async, so the effect must be registered only after it succeeds; teardown before registration is covered by the storage domain
+  // facility own disposal fallback (confirmed by the Task 3 review), which is acceptable here.
   void (async () => {
     await store.open(ctx)
     ctx.effect(() => () => {
@@ -41,7 +41,7 @@ export function apply(ctx: Context, config: Partial<typeof DEFAULT_CONFIG> = {})
     })
     const outcome = await scanDayCorpus(ctx as any, cfg as any, store)
     lastScanNote = scanNoteText(outcome)
-    // 已知天的并集：本次扫描触达的天 + 游标里出现过的天（历史天也补 brief）。
+    // Union of known days: days touched by this scan plus days present in the cursor (historical days also get a brief).
     const daySet = new Set<string>(outcome.daysTouched)
     const cursor = await store.getCursor()
     for (const entry of Object.values(cursor.processed)) {
@@ -49,7 +49,7 @@ export function apply(ctx: Context, config: Partial<typeof DEFAULT_CONFIG> = {})
         for (const day of Object.keys((entry as ProcessedEntry).days)) daySet.add(day)
       }
     }
-    // day 字符串降序即时间从新到旧。
+    // Descending day strings run newest to oldest.
     const days = [...daySet].sort((a, b) => (a < b ? 1 : a > b ? -1 : 0))
     const briefDays: string[] = []
     for (const day of days) {

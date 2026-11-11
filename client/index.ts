@@ -1,4 +1,4 @@
-// Browser half of dsh-milestone: the sidebar "里程碑" page. Data comes from the
+// Browser half of dsh-milestone: the sidebar Milestones page. Data comes from the
 // Host half's fetch routes (/api/milestone/*). React is provided by the host
 // through the ModuleLoader factory's `require`, so this bundle never imports it.
 import type * as ReactNS from 'react'

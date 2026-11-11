@@ -9,7 +9,7 @@ import type { ProjectEvent } from '../src/project.js'
 
 const TZ = 'Asia/Shanghai'
 
-// 2026-11-11 09:05 CST 等固定时刻，全部以 UTC 毫秒表达。
+// Fixed instants such as 2026-11-11 09:05 CST, all expressed as UTC milliseconds.
 const D1_0905 = Date.UTC(2026, 10, 11, 1, 5)
 const D1_0907 = Date.UTC(2026, 10, 11, 1, 7)
 const D1_0910 = Date.UTC(2026, 10, 11, 1, 10)
