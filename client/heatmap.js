@@ -50,17 +50,12 @@ export function createHeatmap(React) {
     return columns
   }
 
-  const MONTH_NAMES = ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月']
-  const MONTH_NAMES_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-
-  function monthLabel(key, en) {
-    const month = Number(key.slice(5, 7))
-    const names = en ? MONTH_NAMES_EN : MONTH_NAMES
-    return names[month - 1] ?? ''
-  }
-
   return function Heatmap({ days, onPick, t, styles }) {
     const columns = React.useMemo(() => buildColumns(days), [days])
+    const monthNames = String(t('monthNames') ?? '').split(',')
+    const monthLabel = key => monthNames[Number(key.slice(5, 7)) - 1] ?? ''
+    // Labels always derive from the column's own month-start day, never from
+    // the column's Monday, which usually sits in the previous month.
     const monthCells = []
     let lastLabeledMonth = null
     for (const column of columns) {
@@ -68,7 +63,7 @@ export function createHeatmap(React) {
         const month = column.monthStartKey.slice(0, 7)
         if (month !== lastLabeledMonth) {
           lastLabeledMonth = month
-          monthCells.push({ key: column.days[0].key, label: monthLabel(column.monthStartKey, false) })
+          monthCells.push({ key: column.days[0].key, label: monthLabel(column.monthStartKey) })
         } else {
           monthCells.push(null)
         }
@@ -76,12 +71,11 @@ export function createHeatmap(React) {
         monthCells.push(null)
       }
     }
-    const enMonths = monthCells.map(cell => (cell === null ? null : monthLabel(cell.key, true)))
 
     const cell = entry => {
       if (entry.future) return h('div', { key: entry.key, style: { ...styles.heatCell0, visibility: 'hidden' } })
       if (entry.count <= 0) {
-        return h('div', { key: entry.key, style: styles.heatCell0, title: `${entry.key}: 0` })
+        return h('div', { key: entry.key, style: styles.heatCell0, title: `${entry.key}: 0 ${t('timesQa')}` })
       }
       const lvl = level(entry.count)
       return h('button', {
@@ -99,7 +93,7 @@ export function createHeatmap(React) {
         monthCells.map((cellEntry, index) => h('div', {
           key: columns[index].days[0].key,
           style: { ...styles.heatMonthLabel, width: 0, flexGrow: cellEntry === null ? 0 : 1, overflow: 'visible', whiteSpace: 'nowrap' },
-        }, cellEntry === null ? null : enMonths[index]))),
+        }, cellEntry === null ? null : cellEntry.label))),
       h('div', { style: styles.heatGrid },
         columns.map((column, index) => h('div', { key: columns[index].days[0].key, style: styles.heatWeek },
           column.days.map(cell))),
