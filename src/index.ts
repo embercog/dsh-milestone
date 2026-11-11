@@ -3,6 +3,7 @@ import { Config, DEFAULT_CONFIG } from './config.js'
 import { generateBrief, generateDetail } from './generator.js'
 import type { PluginConfig } from './generator.js'
 import { GenQueue } from './queue.js'
+import { registerRoutes } from './routes.js'
 import { scanDayCorpus } from './scanner.js'
 import { MilestoneStore } from './store.js'
 import type { ProcessedEntry } from './types.js'
@@ -15,6 +16,14 @@ export function apply(ctx: Context, config: Partial<typeof DEFAULT_CONFIG> = {})
   const cfg = { ...DEFAULT_CONFIG, ...config } as typeof DEFAULT_CONFIG & PluginConfig
   const store = new MilestoneStore()
   let queue: GenQueue | undefined
+  // 路由层通过 getter 懒取 store 与 queue：两者都在异步扫描流程里就绪后才可用。
+  const deps = {
+    getDay: (key: string) => store.getDay(key),
+    listDays: () => store.listDays(),
+    getQueue: () => queue,
+  }
+  // connection 未挂时 registerRoutes 内部返回 false 并提示，挂载后由 inject 回调补注册。
+  registerRoutes(ctx, deps)
   // open 是异步的，effect 必须在成功后注册；注册之前的卸载由 storage domain
   // facility 自己的卸载兜底（Task 3 审查已确认），此处可接受。
   void (async () => {

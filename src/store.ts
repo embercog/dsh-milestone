@@ -132,6 +132,11 @@ export class MilestoneStore {
     return this.days().get(key)
   }
 
+  /** 全表快照（内存读，无额外 IO）：overview 聚合用。 */
+  listDays(): DayRecord[] {
+    return [...this.days().entries()].map(([, record]) => record)
+  }
+
   /** 覆盖写入一天记录。 */
   async putDay(record: DayRecord): Promise<void> {
     await this.days().put(record.day, record)
