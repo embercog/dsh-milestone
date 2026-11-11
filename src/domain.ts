@@ -1,0 +1,42 @@
+import { z } from 'zod'
+import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
+import type { DayRecord, GlobalCursor } from './types.js'
+
+const genStatus = z.enum(['pending', 'generating', 'done', 'failed'])
+
+const statsSchema = z.object({
+  sessions: z.number().int().nonnegative(),
+  userMessages: z.number().int().nonnegative(),
+  toolCalls: z.number().int().nonnegative(),
+  modelCalls: z.record(z.string(), z.number().int().nonnegative()),
+  hourBuckets: z.array(z.number().int().nonnegative()).length(48),
+  files: z.array(z.string()),
+}).strict()
+
+const sessionEntrySchema = z.object({
+  id: z.string(), title: z.string(), cwd: z.string(),
+  prompts: z.array(z.string()), outcomes: z.array(z.string()),
+  startedAt: z.number(), lastAt: z.number(),
+}).strict()
+
+const daySchema = z.object({
+  day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  stats: statsSchema,
+  sessions: z.array(sessionEntrySchema),
+  brief: z.string().optional(), detail: z.string().optional(),
+  briefStatus: genStatus, detailStatus: genStatus,
+  briefAt: z.number().optional(), detailAt: z.number().optional(),
+}).strict()
+
+const cursorSchema = z.object({
+  lastScanAt: z.number(),
+  processed: z.record(z.string(), z.number()),
+}).strict()
+
+export const milestoneDomain = defineDomain({
+  name: 'milestone', version: 1, layout: 'per-record',
+  invalidRecords: 'backup-and-skip',
+  // initial 是介质尚无 global 时的取值；cursor schema 拒绝 null，满足 defineDomain 的往返约束。
+  global: { schema: cursorSchema, initial: { lastScanAt: 0, processed: {} } satisfies GlobalCursor },
+  tables: { days: domainTable<string, DayRecord>(daySchema) },
+})
