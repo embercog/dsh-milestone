@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
-import type { DayRecord, GlobalCursor } from './types.js'
+import type { DayRecord, GlobalCursor, ProcessedDay, ProcessedEntry } from './types.js'
 
 const genStatus = z.enum(['pending', 'generating', 'done', 'failed'])
 
@@ -28,9 +28,31 @@ const daySchema = z.object({
   briefAt: z.number().optional(), detailAt: z.number().optional(),
 }).strict()
 
+// 游标里的上次投影用宽松 schema：counts/entry 字段缺省归零兜底，schema 演进时旧值仍可读。
+const processedDaySchema = z.object({
+  counts: z.looseObject({
+    sessions: z.number().default(0),
+    userMessages: z.number().default(0),
+    toolCalls: z.number().default(0),
+    modelCalls: z.record(z.string(), z.number()).default({}),
+    hourBuckets: z.array(z.number()).default([]),
+    files: z.array(z.string()).default([]),
+  }),
+  entry: z.looseObject({
+    id: z.string(), title: z.string(), cwd: z.string(),
+    prompts: z.array(z.string()).default([]), outcomes: z.array(z.string()).default([]),
+    startedAt: z.number(), lastAt: z.number(),
+  }),
+})
+
+const processedEntrySchema = z.object({
+  mtimeMs: z.number(),
+  days: z.record(z.string(), processedDaySchema),
+})
+
 const cursorSchema = z.object({
   lastScanAt: z.number(),
-  processed: z.record(z.string(), z.number()),
+  processed: z.record(z.string(), processedEntrySchema),
 }).strict()
 
 export const milestoneDomain = defineDomain({

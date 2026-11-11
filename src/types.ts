@@ -45,10 +45,22 @@ export interface DayRecord {
   detailAt?: number
 }
 
-/** 全局游标：上次全量扫描时间 + sessionId → 已处理日志 mtimeMs 水位。 */
+/** 单个会话在某天的上次投影：counts 用于重放反向扣减，entry 为上次写入的条目。 */
+export interface ProcessedDay {
+  counts: DayStats
+  entry: DaySessionEntry
+}
+
+/** 游标里单个会话的处理水位：日志 mtime 加上各天的上次投影（重放防双算）。 */
+export interface ProcessedEntry {
+  mtimeMs: number
+  days: Record<string, ProcessedDay>
+}
+
+/** 全局游标：上次全量扫描时间 + sessionId → 处理水位（mtime 与上次投影）。 */
 export interface GlobalCursor {
   lastScanAt: number
-  processed: Record<string, number>
+  processed: Record<string, ProcessedEntry>
 }
 
 /** merge 的增量：对现有 DayStats 的数值型增量（hourBuckets 允许短于 48 的稀疏数组）。 */

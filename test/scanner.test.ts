@@ -1,0 +1,191 @@
+import { describe, expect, it } from 'vitest'
+import { normalizeEvents, scanDayCorpus, selectCandidates } from '../src/scanner.js'
+import type { GlobalCursor, ProcessedEntry, SessionUpsertEntry } from '../src/types.js'
+
+const TZ = 'Asia/Shanghai'
+const TODAY_UTC = (() => {
+  // 今天的本地日：用 UTC 正午锚取当天，再换算成毫秒即可（候选只做 dayKey 比较）。
+  const now = new Date()
+  return Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 12)
+})()
+
+function fakeCtx(opts: { live?: string[] } = {}): any {
+  return {
+    sessions: { list: () => (opts.live ?? []).map(id => ({ id })) },
+    sessionQuery: {
+      listSessions: async () => [],
+      listEvents: async (_id: string) => [],
+    },
+  }
+}
+
+function cursorWith(processed: Record<string, ProcessedEntry>): GlobalCursor {
+  return { lastScanAt: 1, processed }
+}
+
+describe('selectCandidates', () => {
+  it('今天创建的会话是确定候选', () => {
+    const ctx = fakeCtx()
+    const records = [{ header: { id: 'a', title: 'A', cwd: '/w', createdAt: TODAY_UTC - 3600_000 } }]
+    const candidates = selectCandidates(ctx, records, cursorWith({}), { timezone: TZ })
+    expect(candidates.map(c => c.id)).toEqual(['a'])
+  })
+
+  it('日志 mtime 晚于水位或存活中的会话按新到旧排列', () => {
+    const ctx = fakeCtx({ live: ['live-one'] })
+    ctx.logIndex = new Map([
+      ['old', { mtimeMs: 1000, sizeBytes: 10 }],
+      ['touched', { mtimeMs: 5000, sizeBytes: 20 }],
+      ['live-one', { mtimeMs: 2000, sizeBytes: 30 }],
+    ])
+    const records = [
+      { header: { id: 'old', title: '', cwd: '/w', createdAt: TODAY_UTC - 90 * 86400_000 } },
+      { header: { id: 'touched', title: '', cwd: '/w', createdAt: TODAY_UTC - 90 * 86400_000 } },
+      { header: { id: 'live-one', title: '', cwd: '/w', createdAt: TODAY_UTC - 90 * 86400_000 } },
+      { header: { id: 'quiet', title: '', cwd: '/w', createdAt: TODAY_UTC - 90 * 86400_000 } },
+    ]
+    const cursor = cursorWith({
+      old: { mtimeMs: 1000, days: {} },
+      touched: { mtimeMs: 1000, days: {} },
+      quiet: { mtimeMs: 5000, days: {} },
+    })
+    const candidates = selectCandidates(ctx, records, cursor, { timezone: TZ })
+    expect(candidates.map(c => c.id)).toEqual(['touched', 'live-one'])
+  })
+
+  it('mtime 未越过水位的会话不是候选', () => {
+    const ctx = fakeCtx()
+    const records = [{ header: { id: 'idle', title: '', cwd: '/w', createdAt: 0 } }]
+    const cursor = cursorWith({ idle: { mtimeMs: 500, days: {} } })
+    expect(selectCandidates(ctx, records, cursor, { timezone: TZ })).toEqual([])
+  })
+
+  it('子代理会话默认排除', () => {
+    const ctx = fakeCtx({ live: ['sub', 'main'] })
+    const records = [
+      { header: { id: 'sub', title: '', cwd: '/w', origin: 'subagent' } },
+      { header: { id: 'main', title: '', cwd: '/w' } },
+    ]
+    const candidates = selectCandidates(ctx, records, cursorWith({}), { timezone: TZ })
+    expect(candidates.map(c => c.id)).toEqual(['main'])
+  })
+})
+
+describe('normalizeEvents', () => {
+  it('listEvents 的 type/time/text/model 字段映射为 ProjectEvent', () => {
+    const events = normalizeEvents([
+      { type: 'user/message', time: 100, text: 'hi' },
+      { type: 'assistant/message', time: 200, text: 'yo', model: 'glm-5.3' },
+      { type: 'meta', text: 'no ts' },
+      null,
+    ])
+    expect(events).toEqual([
+      { type: 'user/message', ts: 100, role: undefined, text: 'hi', model: undefined, tool: undefined, target: undefined },
+      { type: 'assistant/message', ts: 200, role: undefined, text: 'yo', model: 'glm-5.3', tool: undefined, target: undefined },
+      { type: 'meta', ts: undefined, role: undefined, text: 'no ts', model: undefined, tool: undefined, target: undefined },
+    ])
+  })
+})
+
+describe('scanDayCorpus', () => {
+  const D1_0905 = Date.UTC(2026, 10, 11, 1, 5)
+
+  function makeStore(cursor: GlobalCursor) {
+    const merged: Array<{ day: string; upserts: SessionUpsertEntry[]; previousById: Record<string, SessionUpsertEntry | undefined> }> = []
+    let savedCursor: GlobalCursor | undefined
+    return {
+      merged,
+      getSavedCursor: () => savedCursor,
+      async getCursor() { return cursor },
+      async mergeDay(day: string, _delta: unknown, upserts: SessionUpsertEntry[], previousById: Record<string, SessionUpsertEntry | undefined> = {}) {
+        merged.push({ day, upserts, previousById })
+      },
+      async putCursor(next: GlobalCursor) { savedCursor = next },
+    }
+  }
+
+  function scanCtx(events: Array<Record<string, unknown>>) {
+    return {
+      sessionQuery: {
+        listSessions: async () => [{ header: { id: 's1', title: 'T', cwd: '/w', createdAt: D1_0905 } }],
+        listEvents: async () => events,
+      },
+    }
+  }
+
+  const fixtureEvents = [
+    { type: 'user/message', time: D1_0905, text: '问题一' },
+    { type: 'assistant/message', time: D1_0905 + 120_000, text: '回答', model: 'glm-5.3' },
+  ]
+
+  it('投影回写 mergeDay 并把 counts/entry 持久化进游标', async () => {
+    const store = makeStore({ lastScanAt: 0, processed: {} })
+    const outcome = await scanDayCorpus(scanCtx(fixtureEvents), { timezone: TZ, maxSessionReads: 4, maxLogBytes: 1000, scanBudgetMs: 1000 }, store)
+    expect(outcome.scanned).toBe(1)
+    expect(outcome.daysTouched).toEqual(['2026-11-11'])
+    expect(store.merged).toHaveLength(1)
+    const call = store.merged[0]
+    expect(call.upserts[0].counts.userMessages).toBe(1)
+    expect(call.upserts[0].counts.modelCalls).toEqual({ 'glm-5.3': 1 })
+    expect(call.previousById).toEqual({})
+    const saved = store.getSavedCursor()!
+    const entry = saved.processed.s1
+    expect(entry.days['2026-11-11'].counts.userMessages).toBe(1)
+    expect(entry.days['2026-11-11'].entry.prompts).toEqual(['问题一'])
+  })
+
+  it('重放时从游标取上次投影构造 previousById 防双算', async () => {
+    const counts = { sessions: 1, userMessages: 1, toolCalls: 0, modelCalls: { 'glm-5.3': 1 }, hourBuckets: new Array(48).fill(0), files: [] }
+    const priorEntry = { id: 's1', title: 'T', cwd: '/w', prompts: ['问题一'], outcomes: ['回答'], startedAt: D1_0905, lastAt: D1_0905 + 120_000 }
+    const store = makeStore({
+      lastScanAt: 1,
+      processed: { s1: { mtimeMs: 100, days: { '2026-11-11': { counts, entry: priorEntry } } } },
+    })
+    // 新增了一条用户消息：重放应带上旧投影扣减，再累加新投影。
+    const events = [...fixtureEvents, { type: 'user/message', time: D1_0905 + 600_000, text: '问题二' }]
+    await scanDayCorpus(scanCtx(events), { timezone: TZ, maxSessionReads: 4, maxLogBytes: 1000, scanBudgetMs: 1000 }, store)
+    const call = store.merged[0]
+    expect(call.previousById.s1).toBeDefined()
+    expect(call.previousById.s1!.counts.userMessages).toBe(1)
+    expect(call.previousById.s1!.prompts).toEqual(['问题一'])
+    expect(call.upserts[0].counts.userMessages).toBe(2)
+  })
+
+  it('reads 预算触顶时 stopped=reads 且不读后续候选', async () => {
+    const ctx = {
+      sessionQuery: {
+        listSessions: async () => [
+          { header: { id: 'a', title: '', cwd: '/w', createdAt: D1_0905 } },
+          { header: { id: 'b', title: '', cwd: '/w', createdAt: D1_0905 } },
+        ],
+        listEvents: async () => fixtureEvents,
+      },
+    }
+    const store = makeStore({ lastScanAt: 0, processed: {} })
+    const outcome = await scanDayCorpus(ctx, { timezone: TZ, maxSessionReads: 1, maxLogBytes: 1000, scanBudgetMs: 1000 }, store)
+    expect(outcome.scanned).toBe(1)
+    expect(outcome.stopped).toBe('reads')
+    expect(store.merged).toHaveLength(1)
+  })
+
+  it('超限日志计 skipped 且不读', async () => {
+    const ctx = {
+      logIndex: new Map([['big', { mtimeMs: D1_0905, sizeBytes: 100 }]]),
+      sessionQuery: {
+        listSessions: async () => [{ header: { id: 'big', title: '', cwd: '/w', createdAt: D1_0905 } }],
+        listEvents: async () => { throw new Error('must not read') },
+      },
+    }
+    const store = makeStore({ lastScanAt: 0, processed: {} })
+    const outcome = await scanDayCorpus(ctx, { timezone: TZ, maxSessionReads: 4, maxLogBytes: 1, scanBudgetMs: 1000 }, store)
+    expect(outcome.skipped).toBe(1)
+    expect(outcome.scanned).toBe(0)
+  })
+
+  it('时间预算耗尽报 stopped=time', async () => {
+    const store = makeStore({ lastScanAt: 0, processed: {} })
+    const outcome = await scanDayCorpus(scanCtx(fixtureEvents), { timezone: TZ, maxSessionReads: 4, maxLogBytes: 1000, scanBudgetMs: -1 }, store)
+    expect(outcome.stopped).toBe('time')
+    expect(outcome.scanned).toBe(0)
+  })
+})
