@@ -13,19 +13,29 @@ export function createDayPanel(React, requestJson) {
       .sort((a, b) => b[1] - a[1])
   }
 
-  function ReportBlock({ title, text, status, onRegenerate, t, styles }) {
+  const POLL_TICKS_MAX = 60
+
+  function ReportBlock({ title, status, text, onRegenerate, onGenerate, t, styles }) {
+    const part = title === t('brief') ? 'brief' : 'detail'
     if (status === 'done') {
       const body = typeof text === 'string' && text.length > 0
         ? text
         : (typeof text === 'object' && text !== null ? JSON.stringify(text, null, 2) : '')
-      return h('div', { 'data-dsh-part': title === t('brief') ? 'brief' : 'detail', style: styles.sessionCard },
+      return h('div', { 'data-dsh-part': part, style: styles.sessionCard },
         h('div', { style: styles.sessionTitle }, title),
         body.length > 0
           ? h('pre', { style: styles.pre }, body)
           : h('div', { style: styles.statusDoneText }, t('emptyDay')))
     }
+    if (status === 'pending') {
+      return h('div', { 'data-dsh-part': part, style: styles.sessionCard },
+        h('div', { style: styles.sessionTitle }, title),
+        h('div', { style: styles.statusFailed },
+          t('notGenerated'),
+          h('button', { type: 'button', style: styles.btn, disabled: onGenerate === undefined, onClick: onGenerate }, t('generate'))))
+    }
     if (status === 'generating') {
-      return h('div', { 'data-dsh-part': 'generating', style: styles.sessionCard },
+      return h('div', { 'data-dsh-part': part, style: styles.sessionCard },
         h('div', { style: styles.sessionTitle }, title),
         h('div', { style: styles.statusGenerating }, t('generating')))
     }
@@ -33,13 +43,18 @@ export function createDayPanel(React, requestJson) {
       h('div', { style: styles.sessionTitle }, title),
       h('div', { style: styles.statusFailed },
         t('error'),
-        h('button', { type: 'button', style: styles.btn, onClick: onRegenerate }, t('retry'))))
+        h('button', { type: 'button', style: styles.btn, disabled: onRegenerate === undefined, onClick: onRegenerate }, t('retry'))))
   }
 
   return function DayPanel({ record, onRefresh, t, styles }) {
     const regenerating = React.useState(false)
     const busy = regenerating[0]
     const setBusy = regenerating[1]
+    const stalled = React.useState(false)
+    const pollStalled = stalled[0]
+    const setPollStalled = stalled[1]
+    // 打开面板期间对同一 (day, kind) 只自动触发一次 regenerate。
+    const firedRef = React.useRef(new Set())
 
     const regenerate = React.useCallback(async kind => {
       setBusy(true)
@@ -58,6 +73,33 @@ export function createDayPanel(React, requestJson) {
       }
     }, [record.day, onRefresh, setBusy])
 
+    const generate = React.useCallback(async kind => {
+      const key = `${record.day}:${kind}`
+      firedRef.current.add(key)
+      await regenerate(kind)
+    }, [record.day, regenerate])
+
+    // 点开尚未生成的天时自动补触发生成；去重保证同一 (day, kind) 只发一次。
+    React.useEffect(() => {
+      const waiters = []
+      for (const kind of ['brief', 'detail']) {
+        const key = `${record.day}:${kind}`
+        if (record[`${kind}Status`] !== 'pending' || firedRef.current.has(key)) continue
+        firedRef.current.add(key)
+        waiters.push(requestJson(REGENERATE_PATH, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ date: record.day, kind }),
+        }).catch(() => {
+          // 触发失败时移出已发集合，下次进入该天还能补发。
+          firedRef.current.delete(key)
+        }))
+      }
+      if (waiters.length > 0) {
+        void Promise.all(waiters).then(() => onRefresh(record.day))
+      }
+    }, [record.day, record.briefStatus, record.detailStatus, onRefresh])
+
     const poll = React.useCallback(async () => {
       try {
         const fresh = await requestJson(`${DAY_PATH}?date=${encodeURIComponent(record.day)}`)
@@ -70,10 +112,20 @@ export function createDayPanel(React, requestJson) {
     const briefGenerating = record.briefStatus === 'generating'
     const detailGenerating = record.detailStatus === 'generating'
     React.useEffect(() => {
+      setPollStalled(false)
       if (!briefGenerating && !detailGenerating) return undefined
-      const timer = setInterval(() => { void poll() }, 5000)
+      let ticks = 0
+      const timer = setInterval(() => {
+        ticks += 1
+        if (ticks > POLL_TICKS_MAX) {
+          clearInterval(timer)
+          setPollStalled(true)
+          return
+        }
+        void poll()
+      }, 5000)
       return () => clearInterval(timer)
-    }, [briefGenerating, detailGenerating, poll])
+    }, [briefGenerating, detailGenerating, poll, setPollStalled])
 
     const stats = record.stats ?? {}
     const models = sortedModels(stats.modelCalls)
@@ -113,11 +165,13 @@ export function createDayPanel(React, requestJson) {
                 h('ul', { style: styles.list },
                   session.prompts.slice(0, 3).map((text, index) => h('li', { key: index }, text))))
               : null))),
+      pollStalled ? h('div', { style: styles.note }, t('pollStalled')) : null,
       h(ReportBlock, {
         title: t('brief'),
         text: record.brief,
         status: record.briefStatus,
         onRegenerate: busy ? undefined : () => { void regenerate('brief') },
+        onGenerate: busy ? undefined : () => { void generate('brief') },
         t, styles,
       }),
       h(ReportBlock, {
@@ -125,6 +179,7 @@ export function createDayPanel(React, requestJson) {
         text: record.detail,
         status: record.detailStatus,
         onRegenerate: busy ? undefined : () => { void regenerate('detail') },
+        onGenerate: busy ? undefined : () => { void generate('detail') },
         t, styles,
       }))
   }

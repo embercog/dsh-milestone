@@ -24,8 +24,8 @@ export interface RouteDeps {
   getQueue(): QueueLike | undefined
   /** queue 未挂载时缓冲 regenerate 请求；宿主在 queue 创建后用 flushPending 消费。 */
   pushPending?(entry: RegenerateRequest): void
-  /** 扫描阶段的提示文案；undefined 时 overview 不携带该字段。 */
-  scanNote?: string
+  /** 扫描阶段的提示文案；overview 取其返回值，undefined 时不携带该字段。 */
+  scanNote?: () => string | undefined
 }
 
 /** 把缓冲的 regenerate 请求灌入已挂载的队列并清空缓冲（宿主创建 queue 后调用一次）。 */
@@ -78,7 +78,8 @@ export async function handleOverview(deps: RouteDeps): Promise<Response> {
       hourBuckets: totalsHourBuckets,
     },
   }
-  if (deps.scanNote !== undefined) body.scanNote = deps.scanNote
+  const note = deps.scanNote?.()
+  if (note !== undefined) body.scanNote = note
   return jsonOk(body)
 }
 

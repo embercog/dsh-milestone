@@ -302,3 +302,15 @@ export async function scanDayCorpus(
   await store.putCursor({ lastScanAt: Date.now(), processed })
   return { scanned, skipped, stopped, daysTouched: [...daysTouched] }
 }
+
+/** 扫描提前结束时的用户提示；正常跑完返回 undefined。 */
+export function scanNoteText(outcome: Pick<ScanOutcome, 'scanned' | 'skipped' | 'stopped'>): string | undefined {
+  if (outcome.stopped === undefined) return undefined
+  const scanned = Math.max(0, outcome.scanned)
+  const skipped = Math.max(0, outcome.skipped)
+  const skippedPart = skipped > 0 ? `（另跳过超大日志 ${skipped} 个）` : ''
+  if (outcome.stopped === 'reads') {
+    return `读取预算用尽：已读 ${scanned} 个会话${skippedPart}，扫描提前结束。可调大 maxSessionReads 覆盖更多历史。`
+  }
+  return `时间预算用尽：已读 ${scanned} 个会话${skippedPart}，扫描提前结束。可调大 scanBudgetMs 延长扫描。`
+}

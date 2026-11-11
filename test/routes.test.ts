@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPending, handleDay, handleOverview, handleRegenerate, registerRoutes } from '../src/routes.js'
+import { scanNoteText } from '../src/scanner.js'
 import type { RegenerateRequest, RouteDeps } from '../src/routes.js'
 import type { DayRecord } from '../src/types.js'
 
@@ -29,7 +30,7 @@ function makeDeps(records: Record<string, DayRecord>, scanNote?: string, withQue
   const deps: RouteDeps = {
     getDay: async (key) => records[key],
     listDays: () => Object.values(records),
-    scanNote,
+    scanNote: scanNote === undefined ? undefined : () => scanNote,
     getQueue: withQueue ? () => ({
       enqueueDays: (keys, kinds) => { queue.enqueued.push({ keys, kinds }) },
       start: async () => { queue.started++ },
@@ -85,6 +86,21 @@ describe('milestone fetch routes', () => {
       const { deps } = makeDeps({}, 'skipped 3')
       const body = await (await handleOverview(deps)).json() as any
       expect(body.scanNote).toBe('skipped 3')
+    })
+
+    it('scan 提前结束时 overview 携带 scanNoteText 生成的提示', async () => {
+      const note = scanNoteText({ scanned: 5, skipped: 2, stopped: 'reads' })
+      expect(note).toContain('读取预算')
+      const { deps } = makeDeps({}, note)
+      const body = await (await handleOverview(deps)).json() as any
+      expect(body.scanNote).toBe(note)
+    })
+
+    it('scanNote getter 返回 undefined 时不携带该字段', async () => {
+      const { deps } = makeDeps({}, undefined)
+      deps.scanNote = () => scanNoteText({ scanned: 5, skipped: 0 })
+      const body = await (await handleOverview(deps)).json() as any
+      expect('scanNote' in body).toBe(false)
     })
 
     it('returns empty totals when nothing is on disk', async () => {
