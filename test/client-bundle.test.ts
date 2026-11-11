@@ -30,7 +30,7 @@ describe('client bundle', () => {
   })
 
   it('registers the dictionary with the host locale service', () => {
-    expect(source).toContain('dsh-milestone: dictionaries')
+    expect(source).toContain('milestone: dictionaries')
     expect(source).toContain('LocaleContext')
   })
 })

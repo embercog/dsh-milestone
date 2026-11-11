@@ -2,7 +2,7 @@
 // Host half's fetch routes (/api/milestone/*). React is provided by the host
 // through the ModuleLoader factory's `require`, so this bundle never imports it.
 import type * as ReactNS from 'react'
-import { DICTIONARIES } from './dictionaries.js'
+import { DICTIONARIES, REGISTER_NS } from './locale.js'
 import { createLocaleContext } from './locale.js'
 import { createStyles } from './styles.js'
 import { createHeatmap } from './heatmap.js'
@@ -26,7 +26,6 @@ window.__ModuleLoader__.load({
     const React = require('react') as ReactApi
     const h = React.createElement
 
-    const NS = 'dsh-milestone'
     const PANEL_ID = 'dsh-milestone'
 
     const requestJson: RequestJson = async (path, init) => {
@@ -102,8 +101,8 @@ window.__ModuleLoader__.load({
           let t: (key: string) => string = localT
           if (locale !== undefined && typeof locale.register === 'function') {
             try {
-              ctx.effect?.(() => locale.register?.(NS, DICTIONARIES), 'dsh-milestone: dictionaries')
-              if (typeof locale.bind === 'function') t = locale.bind(NS)
+              ctx.effect?.(() => locale.register?.(REGISTER_NS, DICTIONARIES), 'milestone: dictionaries')
+              if (typeof locale.bind === 'function') t = locale.bind(REGISTER_NS)
             } catch (error) {
               report(ctx, 'locale dictionary', error)
             }
@@ -111,7 +110,7 @@ window.__ModuleLoader__.load({
           const page = function MilestonesPage() {
             return h(LocaleContext.Provider, { value: { t } }, h(Page, { locale: LocaleContext, styles }))
           }
-          const localeOptions: Record<string, unknown> = locale === undefined ? {} : { locale: NS }
+          const localeOptions: Record<string, unknown> = locale === undefined ? {} : { locale: REGISTER_NS }
           try {
             ctx.slots?.inject('sidebar.panellist', () => ctx.slots?.register({
               name: 'sidebar.panellist',
