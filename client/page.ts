@@ -38,12 +38,22 @@ export function createPage(
     return best
   }
 
+  // Panel switches remount this component. Cached outside the component so a
+  // remount renders the previous data instantly and only refreshes in the
+  // background; without it every entry flashes an empty loading state.
+  const cache: { overview: OverviewBody | null; cwdTally: Map<string, number> } = {
+    overview: null,
+    cwdTally: new Map(),
+  }
+
   return function Page({ locale, styles }: PageProps) {
   const t = useLocale(React, locale)
-    const overviewState = React.useState<OverviewBody | null>(null)
+    const cwdTallyRef = React.useRef<Map<string, number>>(cache.cwdTally)
+    // Seed from the cache so a remount paints data on the first frame.
+    const overviewState = React.useState<OverviewBody | null>(cache.overview)
     const overview = overviewState[0]
     const setOverview = overviewState[1]
-    const loadingState = React.useState(true)
+    const loadingState = React.useState(cache.overview === null)
     const loading = loadingState[0]
     const setLoading = loadingState[1]
     const errorState = React.useState<string | null>(null)
@@ -55,13 +65,15 @@ export function createPage(
     const recordState = React.useState<DayRecord | null | undefined>(null)
     const dayRecord = recordState[0]
     const setDayRecord = recordState[1]
-    const cwdTallyRef = React.useRef<Map<string, number>>(new Map())
 
     const loadOverview = React.useCallback(async () => {
-      setLoading(true)
+      // With cached data this is a background refresh: never blank the panel.
+      if (cache.overview === null) setLoading(true)
       setError(null)
       try {
-        setOverview(await requestJson(OVERVIEW_PATH) as OverviewBody)
+        const next = await requestJson(OVERVIEW_PATH) as OverviewBody
+        cache.overview = next
+        setOverview(next)
       } catch (failure) {
         setError(failure instanceof Error ? failure.message : String(failure))
       } finally {
