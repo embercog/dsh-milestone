@@ -112,6 +112,17 @@ window.__ModuleLoader__.load({
           }
           const localeOptions: Record<string, unknown> = locale === undefined ? {} : { locale: REGISTER_NS }
           try {
+            // The main panel must be registered under the same id the sidebar
+            // entry selects; without it the click fails with "not registered".
+            ctx.slots?.inject('main', () => ctx.slots?.register({
+              name: 'main',
+              key: PANEL_ID,
+              ...localeOptions,
+            }, page))
+          } catch (error) {
+            report(ctx, 'main panel', error)
+          }
+          try {
             ctx.slots?.inject('sidebar.panellist', () => ctx.slots?.register({
               name: 'sidebar.panellist',
               id: PANEL_ID,
