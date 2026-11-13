@@ -66,7 +66,12 @@ export function createHeatmap(React: ReactApi) {
     const offsetToMonday = (weekday + 6) % 7
     cursor.setDate(cursor.getDate() - offsetToMonday)
     const columns: HeatColumn[] = []
-    for (let week = 0; week < 53; week++) {
+    // End at the Sunday of today's week so the current week is never truncated
+    // by a fixed 53-column count.
+    const end = new Date(today)
+    end.setDate(end.getDate() + (7 - ((end.getDay() + 6) % 7)) - 1)
+    const endKey = dayKey(end)
+    while (dayKey(cursor) <= endKey) {
       const column: HeatCellEntry[] = []
       let firstOfMonth: string | null = null
       for (let day = 0; day < 7; day++) {
