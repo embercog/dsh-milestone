@@ -120,21 +120,27 @@ export function createHeatmap(React: ReactApi) {
     }
 
     return h('div', { 'data-dsh-part': 'heatmap' },
-      h('div', { style: styles.heatMonthRow },
-        monthCells.map((cellEntry, index) => h('div', {
-          key: columns[index].days[0].key,
-          style: { ...styles.heatMonthLabel, width: 0, flexGrow: cellEntry === null ? 0 : 1, overflow: 'visible', whiteSpace: 'nowrap' },
-        }, cellEntry === null ? null : cellEntry.label))),
+      // Two columns so the month row shares the labels column offset: the left
+      // column reserves the same width above the labels, keeping months aligned
+      // with the grid.
       h('div', { style: styles.heatBody },
         h('div', { style: styles.heatDayLabels, 'aria-hidden': 'true' },
+          h('div', { style: styles.heatMonthLabelSpacer }),
           // Row labels like the TRAE-style grid: mark Mon/Wed/Fri, leave the rest blank.
           [0, 1, 2, 3, 4, 5, 6].map(row => h('span', {
             key: row,
             style: styles.heatDayLabel,
           }, row % 2 === 0 ? (dayLabels[row] ?? '') : ''))),
-        h('div', { style: styles.heatGrid },
-          columns.map((column, index) => h('div', { key: columns[index].days[0].key, style: styles.heatWeek },
-            column.days.map(cell))),
+        h('div', { style: styles.heatMain },
+          h('div', { style: styles.heatMonthRow },
+            monthCells.map((cellEntry, index) => h('div', {
+              key: columns[index].days[0].key,
+              style: { ...styles.heatMonthLabel, width: 0, flexGrow: cellEntry === null ? 0 : 1, overflow: 'visible', whiteSpace: 'nowrap' },
+            }, cellEntry === null ? null : cellEntry.label))),
+          h('div', { style: styles.heatGrid },
+            columns.map((column, index) => h('div', { key: columns[index].days[0].key, style: styles.heatWeek },
+              column.days.map(cell))),
+          ),
         ),
       ),
       h('div', { style: styles.legend },

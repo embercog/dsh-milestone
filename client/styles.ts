@@ -18,6 +18,8 @@ export interface MilestoneStyles {
   tagLabel: React.CSSProperties
   sectionTitle: React.CSSProperties
   heatBody: React.CSSProperties
+  heatMonthLabelSpacer: React.CSSProperties
+  heatMain: React.CSSProperties
   heatDayLabels: React.CSSProperties
   heatDayLabel: React.CSSProperties
   heatGrid: React.CSSProperties
@@ -114,7 +116,9 @@ export function createStyles(): MilestoneStyles {
     tagValue: { fontSize: 16, fontWeight: 600, wordBreak: 'break-all' },
     tagLabel: { fontSize: 11, color: labelSecondary, marginTop: 2 },
     sectionTitle: { fontSize: 13, fontWeight: 600, margin: '18px 0 8px' },
-    heatBody: { display: 'flex', gap: 6 },
+    heatBody: { display: 'flex', gap: 6, alignItems: 'flex-start' },
+    heatMonthLabelSpacer: { height: 18 },
+    heatMain: { overflowX: 'auto' },
     heatDayLabels: { display: 'flex', flexDirection: 'column', gap: 3, marginRight: 2 },
     heatDayLabel: { height: 12, fontSize: 10, lineHeight: '12px', color: labelSecondary, width: 22, textAlign: 'right' },
     heatGrid: { display: 'flex', gap: 3, overflowX: 'auto', alignItems: 'flex-start' },
