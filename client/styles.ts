@@ -89,10 +89,12 @@ export function createStyles(): MilestoneStyles {
   const HEAT_OPACITY = ['0.15', '0.35', '0.6', '0.85', '1']
 
   return {
+    // Content column matches the host's embedded panel width: min(calc(100% -
+    // 32px), 920px) per ConversationRoot's --dsh-chat-content-width.
     frame: {
-      maxWidth: 960,
+      width: 'min(calc(100% - 32px), 920px)',
       margin: '0 auto',
-      padding: '28px clamp(24px, 4vw, 48px) 48px',
+      padding: '28px 0 48px',
       color: label,
     },
     title: { fontSize: 20, fontWeight: 600, margin: '0 0 4px' },
