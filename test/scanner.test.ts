@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { normalizeEvents, scanDayCorpus, selectCandidates } from '../src/scanner.js'
+import { dayKey } from '../src/dayjs.js'
 import type { GlobalCursor, ProcessedEntry, SessionUpsertEntry } from '../src/types.js'
 
 const TZ = 'Asia/Shanghai'
@@ -88,7 +89,11 @@ describe('normalizeEvents', () => {
 })
 
 describe('scanDayCorpus', () => {
-  const D1_0905 = Date.UTC(2026, 10, 11, 1, 5)
+  // Time-bomb guard: derive "today 09:05" instead of a written date, so the
+  // fixtures stay valid after the day they were authored on turns over.
+  const now = new Date()
+  const D1_0905 = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 1, 5)
+  const DAY = dayKey(D1_0905, TZ)
 
   function makeStore(cursor: GlobalCursor) {
     const merged: Array<{ day: string; upserts: SessionUpsertEntry[]; previousById: Record<string, SessionUpsertEntry | undefined> }> = []
@@ -123,7 +128,7 @@ describe('scanDayCorpus', () => {
     const store = makeStore({ lastScanAt: 0, processed: {} })
     const outcome = await scanDayCorpus(scanCtx(fixtureEvents), { timezone: TZ, maxSessionReads: 4, maxLogBytes: 1000, scanBudgetMs: 1000 }, store)
     expect(outcome.scanned).toBe(1)
-    expect(outcome.daysTouched).toEqual(['2026-11-11'])
+    expect(outcome.daysTouched).toEqual([DAY])
     expect(store.merged).toHaveLength(1)
     const call = store.merged[0]
     expect(call.upserts[0].counts.userMessages).toBe(1)
@@ -135,8 +140,8 @@ describe('scanDayCorpus', () => {
     const saved = store.getSavedCursor()!
     const entry = saved.processed.s1
     expect(typeof entry).toBe('object')
-    expect(entry.days['2026-11-11'].counts.userMessages).toBe(1)
-    expect(entry.days['2026-11-11'].entry.prompts).toEqual(['问题一'])
+    expect(entry.days[DAY].counts.userMessages).toBe(1)
+    expect(entry.days[DAY].entry.prompts).toEqual(['问题一'])
   })
 
   it('Task 3 存量纯数字水位的游标可重放且带旧投影扣减', async () => {
@@ -144,7 +149,7 @@ describe('scanDayCorpus', () => {
     const priorEntry = { id: 's1', title: 'T', cwd: '/w', prompts: ['问题一'], outcomes: [], startedAt: D1_0905, lastAt: D1_0905 }
     const store = makeStore({
       lastScanAt: 1,
-      processed: { s1: { mtimeMs: 100, days: { '2026-11-11': { counts, entry: priorEntry } } }, legacy: 42 },
+      processed: { s1: { mtimeMs: 100, days: { [DAY]: { counts, entry: priorEntry } } }, legacy: 42 },
     })
     // A session with a legacy numeric watermark no longer fires the mtime signal but still scans when created today; previousById carries the old projection as usual.
     const ctx = {
@@ -181,7 +186,7 @@ describe('scanDayCorpus', () => {
     const priorEntry = { id: 's1', title: 'T', cwd: '/w', prompts: ['问题一'], outcomes: ['回答'], startedAt: D1_0905, lastAt: D1_0905 + 120_000 }
     const store = makeStore({
       lastScanAt: 1,
-      processed: { s1: { mtimeMs: 100, days: { '2026-11-11': { counts, entry: priorEntry } } } },
+      processed: { s1: { mtimeMs: 100, days: { [DAY]: { counts, entry: priorEntry } } } },
     })
     // One user message was added: the replay must deduct the old projection first, then add the new one.
     const events = [...fixtureEvents, { type: 'user/message', time: D1_0905 + 600_000, text: '问题二' }]

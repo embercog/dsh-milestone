@@ -63,6 +63,7 @@ export function apply(ctx: Context, config: Partial<typeof DEFAULT_CONFIG> = {})
     queue.enqueueDays(detailDays, ['detail'])
     await queue.start()
   })().catch((error) => {
+    console.error('dsh-milestone: pregeneration failed:', error)
     ctx.logger?.warn?.('dsh-milestone: pregeneration failed:', error)
   })
 }

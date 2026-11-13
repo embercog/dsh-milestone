@@ -246,6 +246,7 @@ export async function scanDayCorpus(
   const cursor = await store.getCursor()
   const records = await ctx.sessionQuery.listSessions(undefined)
   const candidates = selectCandidates(ctx, records, cursor, cfg)
+  console.log(`dsh-milestone: scan sessions=${records.length} candidates=${candidates.length} index=${ctx.logIndex?.size ?? 'n/a'}`)
   const deadline = Date.now() + cfg.scanBudgetMs
   let reads = 0
   let scanned = 0
@@ -271,12 +272,14 @@ export async function scanDayCorpus(
       // The main path uses filterEvents semantic documents (which carry text); an empty filter takes all documents,
       // and day attribution is handled by the projection splitting on event ts. listEvents only has metadata like {type,time,surface}.
       documents = await ctx.sessionQuery.filterEvents(item.id, [])
-    } catch {
+    } catch (error) {
+      console.log(`dsh-milestone: filterEvents failed for ${item.id}:`, error instanceof Error ? error.message : error)
       continue
     }
     reads++
     const projection = projectSessionEvents(
       item.id, item.title, item.cwd, normalizeEvents(documents), cfg.timezone)
+    if (reads <= 3) console.log(`dsh-milestone: ${item.id} docs=${Array.isArray(documents) ? documents.length : 'n/a'} days=${[...projection.entries.keys()].join(',') || 'none'}`)
     // Empty projections (no semantic events with ts) still advance the watermark so such sessions are not re-read on every start.
     const nextDays: Record<string, ProcessedDay> = {}
     const previous = processed[item.id]
