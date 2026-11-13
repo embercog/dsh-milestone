@@ -136,11 +136,15 @@ export function createHeatmap(React: ReactApi) {
             style: styles.heatDayLabel,
           }, row % 2 === 0 ? (dayLabels[row] ?? '') : ''))),
         h('div', { style: styles.heatMain },
+          // Month labels are absolutely positioned at their column's exact
+          // offset (index * cell 12px + gap 3px): flexGrow distributes leftover
+          // space across labeled columns only, which drifts when the gap
+          // between two labels varies.
           h('div', { style: styles.heatMonthRow },
-            monthCells.map((cellEntry, index) => h('div', {
+            monthCells.map((cellEntry, index) => cellEntry === null ? null : h('div', {
               key: columns[index].days[0].key,
-              style: { ...styles.heatMonthLabel, width: 0, flexGrow: cellEntry === null ? 0 : 1, overflow: 'visible', whiteSpace: 'nowrap' },
-            }, cellEntry === null ? null : cellEntry.label))),
+              style: { ...styles.heatMonthLabel, left: index * 15, position: 'absolute', overflow: 'visible', whiteSpace: 'nowrap' },
+            }, cellEntry.label))),
           h('div', { style: styles.heatGrid },
             columns.map((column, index) => h('div', { key: columns[index].days[0].key, style: styles.heatWeek },
               column.days.map(cell))),

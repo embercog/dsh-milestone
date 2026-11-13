@@ -123,7 +123,7 @@ export function createStyles(): MilestoneStyles {
     heatDayLabel: { height: 12, fontSize: 10, lineHeight: '12px', color: labelSecondary, width: 22, textAlign: 'right' },
     heatGrid: { display: 'flex', gap: 3, overflowX: 'auto', alignItems: 'flex-start' },
     heatWeek: { display: 'flex', flexDirection: 'column', gap: 3, flexShrink: 0 },
-    heatMonthRow: { display: 'flex', gap: 3, marginBottom: 4, height: 14 },
+    heatMonthRow: { position: 'relative', height: 18, marginBottom: 2 },
     heatMonthLabel: { fontSize: 10, color: labelSecondary, whiteSpace: 'nowrap' },
     heatCell0: { ...heatCellBase, background: bgLayer1, border: `0.5px solid ${border}`, cursor: 'default' },
     heatCell: (level: number) => ({
