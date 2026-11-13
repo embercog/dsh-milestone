@@ -82,8 +82,12 @@ export function createHeatmap(React: ReactApi) {
   return function Heatmap({ days, onPick, locale, styles }: HeatmapProps) {
   const t = useLocale(React, locale)
     const columns = React.useMemo(() => buildColumns(days), [days])
-    const monthNames = String(t('monthNames') ?? '').split(',')
-    const dayLabels = String(t('dayLabels') ?? '').split(',')
+    // Heatmap labels stay English regardless of locale: CJK month names have
+    // uneven glyph widths that break the flexGrow label alignment, and the
+    // three-letter month / single-letter weekday grid is the GitHub convention
+    // this component follows.
+    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+    const dayLabels = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
     const monthLabel = (key: string): string => monthNames[Number(key.slice(5, 7)) - 1] ?? ''
     // Labels always derive from the column's own month-start day, never from
     // the column's Monday, which usually sits in the previous month.
