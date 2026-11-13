@@ -65,9 +65,13 @@ interface HeaderRecord {
  * creation time plus the liveness signal (same semantics as the session-digest storeIndex).
  */
 export function logIndex(ctx: ScannerCtx): Map<string, LogIndexEntry> | undefined {
-  if (ctx.logIndex instanceof Map) return ctx.logIndex as Map<string, LogIndexEntry>
+  // Cordis contexts throw on property access for un-injected services, so every
+  // service read goes through ctx.get (optional reach); the bare property is a
+  // test-only hook that only exists on plain mock objects.
+  const injected = typeof ctx.get === 'function' ? ctx.get('logIndex') : ctx.logIndex
+  if (injected instanceof Map) return injected as Map<string, LogIndexEntry>
   try {
-    const homePath = typeof ctx.get === 'function' ? ctx.get('dshHomePath') : ctx.dshHomePath
+    const homePath = typeof ctx.get === 'function' ? ctx.get('dshHomePath') : undefined
     const root = typeof homePath === 'function' ? (homePath as (key: string) => unknown)('sessions') : undefined
     const fallbackRoot = typeof root === 'string' && root.length > 0
       ? root
@@ -246,7 +250,7 @@ export async function scanDayCorpus(
   const cursor = await store.getCursor()
   const records = await ctx.sessionQuery.listSessions(undefined)
   const candidates = selectCandidates(ctx, records, cursor, cfg)
-  console.log(`dsh-milestone: scan sessions=${records.length} candidates=${candidates.length} index=${ctx.logIndex?.size ?? 'n/a'}`)
+  console.log(`dsh-milestone: scan sessions=${records.length} candidates=${candidates.length} index=${typeof ctx.get === 'function' ? 'resolved-via-get' : String(ctx.logIndex?.size ?? 'n/a')}`)
   const deadline = Date.now() + cfg.scanBudgetMs
   let reads = 0
   let scanned = 0
