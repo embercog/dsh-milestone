@@ -69,9 +69,15 @@ export function createStyles(): MilestoneStyles {
   const heatCellBase: React.CSSProperties = {
     width: 12,
     height: 12,
+    minWidth: 12,
+    minHeight: 12,
+    boxSizing: 'border-box',
     borderRadius: 2,
     border: 'none',
     padding: 0,
+    margin: 0,
+    appearance: 'none',
+    outline: 'none',
     cursor: 'pointer',
   }
 
@@ -105,8 +111,8 @@ export function createStyles(): MilestoneStyles {
     tagValue: { fontSize: 16, fontWeight: 600, wordBreak: 'break-all' },
     tagLabel: { fontSize: 11, color: labelSecondary, marginTop: 2 },
     sectionTitle: { fontSize: 13, fontWeight: 600, margin: '18px 0 8px' },
-    heatGrid: { display: 'flex', gap: 3, overflowX: 'auto' },
-    heatWeek: { display: 'flex', flexDirection: 'column', gap: 3 },
+    heatGrid: { display: 'flex', gap: 3, overflowX: 'auto', alignItems: 'flex-start' },
+    heatWeek: { display: 'flex', flexDirection: 'column', gap: 3, flexShrink: 0 },
     heatMonthRow: { display: 'flex', gap: 3, marginBottom: 4, height: 14 },
     heatMonthLabel: { fontSize: 10, color: labelSecondary, whiteSpace: 'nowrap' },
     heatCell0: { ...heatCellBase, background: bgLayer1, border: `0.5px solid ${border}`, cursor: 'default' },
