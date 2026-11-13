@@ -141,8 +141,9 @@ export function createHeatmap(React: ReactApi) {
 
     const cell = (entry: HeatCellEntry) => {
       // Out-of-window days (future, and leading days before the one-year
-      // cutoff) render nothing so the edges stay empty like the TRAE grid.
-      if (entry.future) return null
+      // cutoff) render an invisible spacer so every column keeps 7 rows and
+      // dates stay on their weekday row; only the box is hidden.
+      if (entry.future) return h('div', { key: entry.key, style: { ...styles.heatCell0, visibility: 'hidden' } })
       if (entry.count <= 0) {
         return h('div', { key: entry.key, style: styles.heatCell0, title: `${entry.key}: 0 ${t('timesQa')}` })
       }

@@ -121,7 +121,7 @@ export function createStyles(): MilestoneStyles {
     heatMain: { overflowX: 'auto' },
     heatDayLabels: { display: 'flex', flexDirection: 'column', gap: 3, marginRight: 2 },
     heatDayLabel: { height: 12, fontSize: 10, lineHeight: '12px', color: labelSecondary, width: 22, textAlign: 'right' },
-    heatGrid: { display: 'flex', gap: 3, overflowX: 'auto', alignItems: 'flex-end' },
+    heatGrid: { display: 'flex', gap: 3, overflowX: 'auto' },
     heatWeek: { display: 'flex', flexDirection: 'column', gap: 3, flexShrink: 0 },
     heatMonthRow: { position: 'relative', height: 18, marginBottom: 2 },
     heatMonthLabel: { fontSize: 10, color: labelSecondary, whiteSpace: 'nowrap' },
