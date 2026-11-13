@@ -106,6 +106,19 @@ export function createHeatmap(React: ReactApi) {
         monthCells.push(null)
       }
     }
+    // Edge columns like the TRAE grid: the first and last (partial) columns get
+    // the boundary month name too, so the row reads Nov … Nov instead of
+    // starting blank when the window opens mid-month.
+    if (monthCells.length > 0) {
+      if (monthCells[0] === null) {
+        monthCells[0] = { key: columns[0].days[0].key, label: monthLabel(columns[0].days[0].key) }
+      }
+      const last = monthCells.length - 1
+      if (monthCells[last] === null) {
+        const lastDay = columns[last].days[columns[last].days.length - 1]
+        monthCells[last] = { key: columns[last].days[0].key, label: monthLabel(lastDay.key) }
+      }
+    }
 
     const cell = (entry: HeatCellEntry) => {
       if (entry.future) return h('div', { key: entry.key, style: { ...styles.heatCell0, visibility: 'hidden' } })
