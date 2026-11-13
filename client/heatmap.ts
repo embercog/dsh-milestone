@@ -51,10 +51,15 @@ export function createHeatmap(React: ReactApi) {
   }
 
   // Returns 53 columns; each column is an array of 7 entries starting on a
-  // Monday, so the whole grid is 371 candidate days.
+  // Monday, so the whole grid is 371 candidate days. Entries before the
+  // one-year cutoff (today - 364 days) and after today render as nothing,
+  // like the TRAE grid.
   function buildColumns(days: Map<string, number>): HeatColumn[] {
     const today = new Date()
     const todayKey = dayKey(today)
+    const cutoff = new Date(today)
+    cutoff.setDate(cutoff.getDate() - 364)
+    const cutoffKey = dayKey(cutoff)
     const cursor = new Date(today)
     cursor.setDate(cursor.getDate() - 370)
     const weekday = cursor.getDay()
@@ -70,7 +75,7 @@ export function createHeatmap(React: ReactApi) {
         column.push({
           key,
           count: days.get(key) ?? 0,
-          future: key > todayKey,
+          future: key > todayKey || key < cutoffKey,
         })
         cursor.setDate(cursor.getDate() + 1)
       }
@@ -108,20 +113,31 @@ export function createHeatmap(React: ReactApi) {
     }
     // Edge columns like the TRAE grid: the first and last (partial) columns get
     // the boundary month name too, so the row reads Nov … Nov instead of
-    // starting blank when the window opens mid-month.
+    // starting blank when the window opens mid-month. Skip an edge label whose
+    // month equals the nearest already-placed label (adjacent duplicates).
     if (monthCells.length > 0) {
       if (monthCells[0] === null) {
-        monthCells[0] = { key: columns[0].days[0].key, label: monthLabel(columns[0].days[0].key) }
+        const label = monthLabel(columns[0].days[0].key)
+        const nextLabel = monthCells.find(cellEntry => cellEntry !== null)?.label
+        if (label !== nextLabel) {
+          monthCells[0] = { key: columns[0].days[0].key, label }
+        }
       }
       const last = monthCells.length - 1
       if (monthCells[last] === null) {
         const lastDay = columns[last].days[columns[last].days.length - 1]
-        monthCells[last] = { key: columns[last].days[0].key, label: monthLabel(lastDay.key) }
+        const label = monthLabel(lastDay.key)
+        const prevLabel = [...monthCells].reverse().find(cellEntry => cellEntry !== null)?.label
+        if (label !== prevLabel) {
+          monthCells[last] = { key: columns[last].days[0].key, label }
+        }
       }
     }
 
     const cell = (entry: HeatCellEntry) => {
-      if (entry.future) return h('div', { key: entry.key, style: { ...styles.heatCell0, visibility: 'hidden' } })
+      // Out-of-window days (future, and leading days before the one-year
+      // cutoff) render nothing so the edges stay empty like the TRAE grid.
+      if (entry.future) return null
       if (entry.count <= 0) {
         return h('div', { key: entry.key, style: styles.heatCell0, title: `${entry.key}: 0 ${t('timesQa')}` })
       }
