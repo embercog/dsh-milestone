@@ -83,6 +83,7 @@ export function createHeatmap(React: ReactApi) {
   const t = useLocale(React, locale)
     const columns = React.useMemo(() => buildColumns(days), [days])
     const monthNames = String(t('monthNames') ?? '').split(',')
+    const dayLabels = String(t('dayLabels') ?? '').split(',')
     const monthLabel = (key: string): string => monthNames[Number(key.slice(5, 7)) - 1] ?? ''
     // Labels always derive from the column's own month-start day, never from
     // the column's Monday, which usually sits in the previous month.
@@ -124,9 +125,17 @@ export function createHeatmap(React: ReactApi) {
           key: columns[index].days[0].key,
           style: { ...styles.heatMonthLabel, width: 0, flexGrow: cellEntry === null ? 0 : 1, overflow: 'visible', whiteSpace: 'nowrap' },
         }, cellEntry === null ? null : cellEntry.label))),
-      h('div', { style: styles.heatGrid },
-        columns.map((column, index) => h('div', { key: columns[index].days[0].key, style: styles.heatWeek },
-          column.days.map(cell))),
+      h('div', { style: styles.heatBody },
+        h('div', { style: styles.heatDayLabels, 'aria-hidden': 'true' },
+          // Row labels like the TRAE-style grid: mark Mon/Wed/Fri, leave the rest blank.
+          [0, 1, 2, 3, 4, 5, 6].map(row => h('span', {
+            key: row,
+            style: styles.heatDayLabel,
+          }, row % 2 === 0 ? (dayLabels[row] ?? '') : ''))),
+        h('div', { style: styles.heatGrid },
+          columns.map((column, index) => h('div', { key: columns[index].days[0].key, style: styles.heatWeek },
+            column.days.map(cell))),
+        ),
       ),
       h('div', { style: styles.legend },
         t('less'),
