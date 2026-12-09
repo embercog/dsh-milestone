@@ -186,7 +186,7 @@ export function createDayPanel(React: ReactApi, requestJson: RequestJson) {
           ? h('div', { style: styles.loading }, t('emptyDay'))
           : sessions.map(session => h('div', { key: session.id, style: styles.sessionCard },
             h('div', { style: styles.sessionTitle }, session.title ?? session.id),
-            h('div', { style: `${styles.meta} ${styles.mono}`.trim() }, session.cwd ?? ''),
+            h('div', { style: { ...styles.meta, ...styles.mono } }, session.cwd ?? ''),
             Array.isArray(session.prompts) && session.prompts.length > 0
               ? h('div', { style: { marginTop: 4 } },
                 h('div', { style: styles.statLabel }, t('prompts')),

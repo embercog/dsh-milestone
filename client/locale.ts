@@ -16,7 +16,7 @@ export const zh = {
 
     panel: '里程碑',
     title: '里程碑',
-    subtitle: '最近一年 DSH 会话活动的总览：热力图、模型偏好与时段分布（只读）。',
+    subtitle: '最近一年 DSH 会话活动的总览：热力图、模型偏好与时段分布',
     loading: '正在读取里程碑数据…',
     generating: '生成中…',
     retry: '重试',
@@ -44,6 +44,8 @@ export const zh = {
     detail: '详情报告',
     emptyDay: '这一天没有记录。',
     error: '读取失败',
+    overview: '总览',
+    heatmapTitle: '活跃热力图',
     modelTop: '模型偏好'
 } satisfies Record<string, string>
 
@@ -53,7 +55,7 @@ export const en = {
 
     panel: 'Milestones',
     title: 'Milestones',
-    subtitle: 'A year of DSH session activity at a glance: heatmap, model preference and hour distribution (read-only).',
+    subtitle: 'A year of DSH session activity at a glance: heatmap, model preference and hour distribution.',
     loading: 'Loading milestone data…',
     generating: 'Generating…',
     retry: 'Retry',
@@ -81,6 +83,8 @@ export const en = {
     detail: 'Detail report',
     emptyDay: 'No records for this day.',
     error: 'Request failed',
+    overview: 'Overview',
+    heatmapTitle: 'Activity heatmap',
     modelTop: 'Model preference'
 } satisfies Record<keyof typeof zh, string>
 

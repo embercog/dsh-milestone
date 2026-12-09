@@ -1,7 +1,6 @@
 // Full milestones page: tag wall, activity heatmap, aggregate stat cards, and
-// the day panel for the picked day. Overview feeds the heatmap and totals; the
-// cwd tally accumulates from opened day records because the overview payload
-// carries no cwd field.
+// the day panel for the picked day. Overview feeds the heatmap and totals,
+// including the cwd tally for the top working directory tag.
 import type * as React from 'react'
 import type { DayRecord, OverviewBody } from './types.ts'
 import { useLocale } from './locale.ts'
@@ -41,14 +40,12 @@ export function createPage(
   // Panel switches remount this component. Cached outside the component so a
   // remount renders the previous data instantly and only refreshes in the
   // background; without it every entry flashes an empty loading state.
-  const cache: { overview: OverviewBody | null; cwdTally: Map<string, number> } = {
+  const cache: { overview: OverviewBody | null } = {
     overview: null,
-    cwdTally: new Map(),
   }
 
   return function Page({ locale, styles }: PageProps) {
   const t = useLocale(React, locale)
-    const cwdTallyRef = React.useRef<Map<string, number>>(cache.cwdTally)
     // Seed from the cache so a remount paints data on the first frame.
     const overviewState = React.useState<OverviewBody | null>(cache.overview)
     const overview = overviewState[0]
@@ -86,13 +83,6 @@ export function createPage(
     const acceptRecord = React.useCallback((record: DayRecord | null | undefined) => {
       if (record === null || record === undefined) return
       setDayRecord(record)
-      for (const session of record.sessions ?? []) {
-        const cwd = session.cwd
-        if (typeof cwd === 'string' && cwd.length > 0) {
-          const tally = cwdTallyRef.current
-          tally.set(cwd, (tally.get(cwd) ?? 0) + 1)
-        }
-      }
     }, [setDayRecord])
 
     const pick = React.useCallback(async (day: string) => {
@@ -127,46 +117,58 @@ export function createPage(
       .sort((a, b) => b[1] - a[1])
     const maxModel = modelEntries.length > 0 ? modelEntries[0][1] : 0
     const topModel = modelEntries.length > 0 ? modelEntries[0][0] : null
-    const topCwd = topEntry(cwdTallyRef.current)
+    // The host aggregates one cwd count per session appearance; the tag shows the most-used directory.
+    const topCwd = topEntry(new Map(Object.entries(totals.cwdCounts ?? {}).filter(([, count]) => count > 0)))
     const buckets = Array.isArray(totals.hourBuckets) ? totals.hourBuckets : []
     const maxBucket = buckets.length > 0 ? Math.max(...buckets) : 0
     const hourLabel = (index: number): string =>
       `${String(Math.floor(index / 2)).padStart(2, '0')}:${index % 2 === 0 ? '00' : '30'}`
 
+    // Two-layer page frame like the digest/system pages: the root spans the
+    // slot and owns the vertical scroll, the inner column caps width and
+    // centres; the head row carries the top inset.
     return h('div', {
       'data-dsh-plugin': 'dsh-milestone',
-      style: styles.frame,
+      style: styles.scroll,
     },
-      h('div', { style: styles.head },
+      h('div', { style: styles.frame },
+        h('div', { style: styles.head },
         h('div', null,
           h('h1', { style: styles.title }, t('title')),
           h('p', { style: styles.sub }, t('subtitle'))),
         h('div', { style: styles.toolbar },
-          h('button', { type: 'button', style: styles.btn, disabled: loading, onClick: () => { void loadOverview() } }, t('refresh')))),
+          h('button', { type: 'button', style: styles.btn, disabled: loading, onClick: () => { void loadOverview() } },
+            h('svg', { width: 13, height: 13, 'data-icon': 'dsw-icon-refresh-outline-regular', 'aria-hidden': true, style: styles.btnIcon },
+              h('use', { href: '#dsw-icon-refresh-outline-regular' })),
+            t('refresh')))),
       loading && overview === null ? h('div', { style: styles.loading }, t('loading')) : null,
       error !== null ? h('div', { style: styles.error }, `${t('error')}: ${error}`) : null,
       overview?.scanNote ? h('div', { style: styles.note }, overview.scanNote) : null,
       overview !== null ? h('div', null,
-        h('div', { 'data-dsh-part': 'tagwall', style: styles.tagwall },
-          h('div', { style: styles.tagCard },
-            h('div', { style: styles.tagValue }, String(totals.days ?? 0)),
-            h('div', { style: styles.tagLabel }, t('daysUsed'))),
-          h('div', { style: styles.tagCard },
-            h('div', { style: styles.tagValue }, topModel ?? '—'),
-            h('div', { style: styles.tagLabel }, t('topModel'))),
-          h('div', { style: styles.tagCard },
-            h('div', { style: { ...styles.tagValue, fontSize: 13 } }, topCwd === null ? '—' : topCwd[0]),
-            h('div', { style: styles.tagLabel }, topCwd === null ? t('cwdUnknown') : t('topCwd')))),
-        h(Heatmap, { days: daysMap, onPick: (day: string) => { void pick(day) }, locale, styles }),
-        h('div', { 'data-dsh-part': 'stats' },
-          h('div', { style: { ...styles.statRow, marginTop: 12 } },
+        h('div', { 'data-dsh-part': 'overview-section', style: styles.section },
+          h('div', { style: styles.sectionTitle }, t('overview')),
+          h('div', { 'data-dsh-part': 'tagwall', style: styles.tagwall },
+            h('div', { style: styles.tagCard },
+              h('div', { style: styles.tagValue }, String(totals.days ?? 0)),
+              h('div', { style: styles.tagLabel }, t('daysUsed'))),
+            h('div', { style: styles.tagCard },
+              h('div', { style: styles.tagValue }, topModel ?? '—'),
+              h('div', { style: styles.tagLabel }, t('topModel'))),
+            h('div', { style: styles.tagCard },
+              h('div', { style: { ...styles.tagValue, fontSize: 13 } }, topCwd === null ? '—' : topCwd[0]),
+              h('div', { style: styles.tagLabel }, topCwd === null ? t('cwdUnknown') : t('topCwd'))))),
+        h('div', { 'data-dsh-part': 'heatmap-section', style: styles.section },
+          h('div', { style: styles.sectionTitle }, t('heatmapTitle')),
+          h(Heatmap, { days: daysMap, onPick: (day: string) => { void pick(day) }, locale, styles })),
+        h('div', { 'data-dsh-part': 'stats', style: styles.section },
+          h('div', { style: styles.statRow },
             h('div', { style: styles.statCard },
               h('div', { style: styles.statValue }, String(totals.userMessages ?? 0)),
               h('div', { style: styles.statLabel }, t('totalUserMessages'))),
             h('div', { style: styles.statCard },
               h('div', { style: styles.statValue }, String(totals.sessions ?? 0)),
               h('div', { style: styles.statLabel }, t('statSessions')))),
-          h('div', { 'data-dsh-part': 'model-bars' },
+          h('div', { 'data-dsh-part': 'model-bars', style: styles.subsection },
             h('div', { style: styles.sectionTitle }, t('modelTop')),
             modelEntries.length === 0
               ? h('div', { style: styles.loading }, '—')
@@ -175,7 +177,7 @@ export function createPage(
                 h('div', { style: styles.barTrack },
                   h('div', { style: styles.barFill(maxModel > 0 ? (count / maxModel) * 100 : 0) })),
                 h('span', { style: styles.barCount }, String(count))))),
-          h('div', { 'data-dsh-part': 'hour-bars' },
+          h('div', { 'data-dsh-part': 'hour-bars', style: styles.subsection },
             h('div', { style: styles.sectionTitle }, t('hourDistribution')),
             h('div', { style: styles.hourChart },
               buckets.map((count, index) => h('div', {
@@ -195,6 +197,6 @@ export function createPage(
                 ? h('div', { style: styles.loading }, t('loading'))
                 : h(DayPanel, { record: dayRecord, onRefresh: refreshDay, locale, styles }))
           : null)
-        : null)
+        : null))
   }
 }

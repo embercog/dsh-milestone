@@ -48,6 +48,7 @@ export interface OverviewBody {
     sessions: number
     modelCalls: Record<string, number>
     hourBuckets: number[]
+    cwdCounts?: Record<string, number>
   }
   scanNote?: string
 }
