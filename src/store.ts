@@ -80,7 +80,8 @@ export function mergeDayRecord(
       for (let i = 0; i < previous.counts.hourBuckets.length && i < 48; i++) {
         stats.hourBuckets[i] = Math.max(0, stats.hourBuckets[i] - (previous.counts.hourBuckets[i] ?? 0))
       }
-      stats.files = stats.files.filter(file => !previous.counts.files.includes(file))
+      // Files are a deduped set with no per-session ownership recorded: deducting them here
+      // would drop paths still contributed by other sessions, so replays only re-add.
     }
     const { counts: _counts, ...entry } = upsert
     sessions.push(entry)

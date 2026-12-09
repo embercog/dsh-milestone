@@ -108,6 +108,8 @@ const FILE_TOOLS = new Set(['write', 'edit', 'read', 'glob', 'grep', 'present'])
 /** When the event carries no target, parse the file path from the tool/call text (`name\n{json}`). */
 function targetPathsOf(event: ProjectEvent): string[] {
   if (Array.isArray(event.target) && event.target.length > 0) {
+    const name = typeof event.tool === 'string' ? event.tool : ''
+    if (name.length > 0 && !FILE_TOOLS.has(name)) return []
     return event.target.filter(path => !path.startsWith('('))
   }
   const raw = String(event.text ?? '')
@@ -117,8 +119,14 @@ function targetPathsOf(event: ProjectEvent): string[] {
   if (!FILE_TOOLS.has(name)) return []
   const json = raw.slice(cut + 1)
   if (!json.trimStart().startsWith('{')) return []
+  return pathsOfToolCallArgs(json)
+}
+
+/** Parse one tool-call arguments JSON string and return the file paths it names (empty for non-file tools or bad JSON). */
+export function pathsOfToolCallArgs(argsJson: string): string[] {
+  if (!argsJson.trimStart().startsWith('{')) return []
   try {
-    const args = JSON.parse(json)
+    const args = JSON.parse(argsJson)
     if (args !== null && typeof args === 'object' && !Array.isArray(args)) {
       return filePathsOfArgs(args as Record<string, unknown>).filter(path => !path.startsWith('('))
     }

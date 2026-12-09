@@ -22,7 +22,7 @@ export const DEFAULT_CONFIG = {
 
 export const Config = Schema.object({
   timezone: Schema.string().description('生成画像使用的 IANA 时区，留空跟随宿主'),
-  scope: Schema.string().default('all').description('扫描范围：all 为全部会话，current-cwd 仅当前工作目录'),
+  scope: Schema.string().default('all').description('扫描范围：all 为全部会话，current-cwd 仅宿主进程工作目录下的会话'),
   includeSubagents: Schema.boolean().default(false).description('是否把子代理会话纳入画像统计'),
   detailPregenDays: Schema.number().default(7).description('预生成详细报告的天数窗口'),
   maxSessionReads: Schema.number().default(16).description('单次扫描最多读取的会话数'),

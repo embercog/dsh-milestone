@@ -50,6 +50,7 @@ function jsonOk(value: unknown): Response {
 export async function handleOverview(deps: RouteDeps): Promise<Response> {
   const records = deps.listDays()
   const totalsModelCalls: Record<string, number> = {}
+  const totalsCwdCounts: Record<string, number> = {}
   const totalsHourBuckets = new Array<number>(48).fill(0)
   let totalsUserMessages = 0
   let totalsSessions = 0
@@ -61,6 +62,12 @@ export async function handleOverview(deps: RouteDeps): Promise<Response> {
         totalsModelCalls[model] = (totalsModelCalls[model] ?? 0) + count
       }
       for (let i = 0; i < 48; i++) totalsHourBuckets[i] += record.stats.hourBuckets[i] ?? 0
+      // cwd counts come from the per-day session entries: one count per session appearance, the data source for the "top working directory" tag.
+      for (const session of record.sessions ?? []) {
+        if (typeof session.cwd === 'string' && session.cwd.length > 0) {
+          totalsCwdCounts[session.cwd] = (totalsCwdCounts[session.cwd] ?? 0) + 1
+        }
+      }
       return {
         day: record.day,
         userMessages: record.stats.userMessages,
@@ -76,6 +83,7 @@ export async function handleOverview(deps: RouteDeps): Promise<Response> {
       sessions: totalsSessions,
       modelCalls: totalsModelCalls,
       hourBuckets: totalsHourBuckets,
+      cwdCounts: totalsCwdCounts,
     },
   }
   const note = deps.scanNote?.()

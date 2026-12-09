@@ -70,6 +70,16 @@ describe('selectCandidates', () => {
     const candidates = selectCandidates(ctx, records, cursorWith({}), { timezone: TZ })
     expect(candidates.map(c => c.id)).toEqual(['main'])
   })
+
+  it('scope=current-cwd 只保留宿主进程工作目录下的会话', () => {
+    const ctx = fakeCtx({ live: ['in', 'out', 'sub'] })
+    const records = [
+      { header: { id: 'in', title: '', cwd: process.cwd(), createdAt: TODAY_UTC - 3600_000 } },
+      { header: { id: 'out', title: '', cwd: '/elsewhere', createdAt: TODAY_UTC - 3600_000 } },
+    ]
+    const candidates = selectCandidates(ctx, records, cursorWith({}), { timezone: TZ, scope: 'current-cwd' })
+    expect(candidates.map(c => c.id)).toEqual(['in'])
+  })
 })
 
 describe('normalizeEvents', () => {
@@ -85,6 +95,68 @@ describe('normalizeEvents', () => {
       { type: 'assistant/message', ts: 200, text: 'yo' },
       { type: 'meta', ts: 300, text: '' },
     ])
+  })
+
+  it('readSession 原始事件：assistant 消息带上最近 request/header 的 model', () => {
+    const events = normalizeEvents([
+      {
+        type: 'request/header', seq: 0, time: 90,
+        data: { header: { config: { provider: 'deepseek', model: 'glm-5.3' } }, reason: 'initial' },
+      },
+      {
+        type: 'user/message', seq: 1, time: 100,
+        data: { role: 'user', content: [{ type: 'text', text: ' 问题一 ' }, { type: 'text', text: '补充' }] },
+      },
+      {
+        type: 'assistant/message', seq: 2, time: 200,
+        data: { message: { role: 'assistant', content: [{ type: 'reasoning', text: 'x' }, { type: 'text', text: '回答' }] } },
+      },
+      {
+        type: 'tool/call', seq: 3, time: 300,
+        data: { name: 'write', arguments: '{"file_path":"/w/a.ts"}' },
+      },
+    ])
+    expect(events).toEqual([
+      { type: 'user/message', ts: 100, text: '问题一\n补充' },
+      { type: 'assistant/message', ts: 200, text: '回答', model: 'glm-5.3' },
+      { type: 'tool/call', ts: 300, tool: 'write', target: ['/w/a.ts'] },
+    ])
+  })
+
+  it('readSession 原始事件：后续 request/header 切换 model 后按新 model 归因', () => {
+    const events = normalizeEvents([
+      {
+        type: 'request/header', seq: 0, time: 90,
+        data: { header: { config: { provider: 'p', model: 'glm-5.3' } }, reason: 'initial' },
+      },
+      {
+        type: 'assistant/message', seq: 1, time: 100,
+        data: { message: { role: 'assistant', content: [{ type: 'text', text: 'a' }] } },
+      },
+      {
+        type: 'request/header', seq: 2, time: 110,
+        data: { header: { config: { provider: 'p', model: 'glm-5' } }, reason: 'change' },
+      },
+      {
+        type: 'assistant/message', seq: 3, time: 120,
+        data: { message: { role: 'assistant', content: [{ type: 'text', text: 'b' }] } },
+      },
+    ])
+    expect(events.map(e => [e.type, e.model])).toEqual([
+      ['assistant/message', 'glm-5.3'],
+      ['assistant/message', 'glm-5'],
+    ])
+  })
+
+  it('readSession 原始事件：request/context 的 model 作为无 header 时的回退', () => {
+    const events = normalizeEvents([
+      { type: 'request/context', seq: 0, time: 90, data: { provider: 'p', model: 'glm-5.3' } },
+      {
+        type: 'assistant/message', seq: 1, time: 100,
+        data: { message: { role: 'assistant', content: [{ type: 'text', text: 'a' }] } },
+      },
+    ])
+    expect(events[0].model).toBe('glm-5.3')
   })
 })
 
@@ -123,6 +195,45 @@ describe('scanDayCorpus', () => {
     { sessionId: 's1', seq: 2, type: 'assistant/message', time: D1_0905 + 120_000, surface: 'current', text: '回答' },
     { sessionId: 's1', seq: 3, type: 'tool/call', time: D1_0905 + 180_000, surface: 'current', text: 'write\n{"file_path":"/w/a.ts"}' },
   ]
+
+  const rawFixtureEvents = [
+    {
+      type: 'request/header', seq: 0, time: D1_0905 - 1000,
+      data: { header: { config: { provider: 'deepseek', model: 'glm-5.3' } }, reason: 'initial' },
+    },
+    {
+      type: 'user/message', seq: 1, time: D1_0905,
+      data: { role: 'user', content: [{ type: 'text', text: '问题一' }] },
+    },
+    {
+      type: 'assistant/message', seq: 2, time: D1_0905 + 120_000,
+      data: { message: { role: 'assistant', content: [{ type: 'text', text: '回答' }] } },
+    },
+    {
+      type: 'tool/call', seq: 3, time: D1_0905 + 180_000,
+      data: { name: 'write', arguments: '{"file_path":"/w/a.ts"}' },
+    },
+  ]
+
+  it('readSession 可用时优先走原始日志并统计 modelCalls', async () => {
+    const store = makeStore({ lastScanAt: 0, processed: {} })
+    const ctx = {
+      sessionQuery: {
+        listSessions: async () => [{ header: { id: 's1', title: 'T', cwd: '/w', createdAt: D1_0905 } }],
+        readSession: async () => ({ events: rawFixtureEvents }),
+        filterEvents: async () => { throw new Error('readSession path must win') },
+      },
+    }
+    const outcome = await scanDayCorpus(ctx, { timezone: TZ, maxSessionReads: 4, maxLogBytes: 1000, scanBudgetMs: 1000 }, store)
+    expect(outcome.scanned).toBe(1)
+    const call = store.merged[0]
+    expect(call.upserts[0].counts.userMessages).toBe(1)
+    expect(call.upserts[0].counts.toolCalls).toBe(1)
+    expect(call.upserts[0].counts.modelCalls).toEqual({ 'glm-5.3': 1 })
+    expect(call.upserts[0].counts.files).toEqual(['/w/a.ts'])
+    const saved = store.getSavedCursor()!
+    expect(saved.processed.s1!.days[DAY].counts.modelCalls).toEqual({ 'glm-5.3': 1 })
+  })
 
   it('投影回写 mergeDay 并把 counts/entry 持久化进游标', async () => {
     const store = makeStore({ lastScanAt: 0, processed: {} })

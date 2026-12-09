@@ -19,6 +19,10 @@ function makeRecord(day: string, overrides: Partial<DayRecord> = {}): DayRecord 
   }
 }
 
+function sessionEntry(id: string, cwd: string): DayRecord['sessions'][number] {
+  return { id, title: `t-${id}`, cwd, prompts: [], outcomes: [], startedAt: 1, lastAt: 2 }
+}
+
 interface FakeQueue {
   enqueued: Array<{ keys: string[]; kinds: string[] }>
   started: number
@@ -78,8 +82,17 @@ describe('milestone fetch routes', () => {
         days: 2, userMessages: 8, sessions: 3,
         modelCalls: { 'glm-5.3-flash': 10, 'glm-5': 1 },
         hourBuckets: (() => { const b = new Array<number>(48).fill(0); b[10] = 2; return b })(),
+        cwdCounts: {},
       })
       expect('scanNote' in body).toBe(false)
+    })
+
+    it('totals 聚合各天 sessions 的 cwdCounts 作为主力工作目录数据源', async () => {
+      records['2026-11-10'].sessions = [sessionEntry('a', '/w'), sessionEntry('b', '/w'), sessionEntry('c', '/other')]
+      records['2026-11-11'].sessions = [sessionEntry('d', '/w')]
+      const { deps } = makeDeps(records)
+      const body = await (await handleOverview(deps)).json() as any
+      expect(body.totals.cwdCounts).toEqual({ '/w': 3, '/other': 1 })
     })
 
     it('includes scanNote when provided', async () => {
@@ -110,6 +123,7 @@ describe('milestone fetch routes', () => {
       expect(body.totals).toEqual({
         days: 0, userMessages: 0, sessions: 0, modelCalls: {},
         hourBuckets: new Array<number>(48).fill(0),
+        cwdCounts: {},
       })
     })
   })

@@ -73,8 +73,25 @@ describe('mergeDayRecord', () => {
     expect(next.sessions[0].title).toBe('t-s1')
   })
 
-  it('brief / briefStatus 等生成字段原样保留', () => {
+  it('重放某会话不把其他会话贡献的同名文件从 files 里挤掉', () => {
     const day = '2026-11-11'
+    // Two sessions both touched /shared; the day keeps it once via dedupe.
+    const withShared = (id: string): SessionUpsertEntry => ({
+      ...entry(id, 1),
+      counts: { ...entry(id, 1).counts, files: ['/shared'] },
+    })
+    const old = mergeDayRecord(
+      mergeDayRecord(empty(day), delta(0), [withShared('s1')], {}),
+      delta(0), [withShared('s2')], {},
+    )
+    expect(old.stats.files).toEqual(['/shared'])
+    // Replay s1 with the same file set: /shared must survive even though s1's
+    // previous projection also lists it (it is still contributed by s2).
+    const next = mergeDayRecord(old, delta(0), [withShared('s1')], { s1: withShared('s1') })
+    expect(next.stats.files).toEqual(['/shared'])
+  })
+
+  it('brief / briefStatus 等生成字段原样保留', () => {    const day = '2026-11-11'
     const old: DayRecord = {
       ...mergeDayRecord(empty(day), delta(1), [], {}),
       brief: 'daily brief',

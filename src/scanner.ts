@@ -2,6 +2,7 @@ import { readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { dayKey } from './dayjs.js'
 import { projectSessionEvents } from './project.js'
+import { pathsOfToolCallArgs } from './project.js'
 import type { ProjectEvent } from './project.js'
 import type { DayStats, GlobalCursor, ProcessedDay, ProcessedEntry, SessionUpsertEntry, StatsDelta } from './types.js'
 
@@ -9,7 +10,9 @@ import type { DayStats, GlobalCursor, ProcessedDay, ProcessedEntry, SessionUpser
 export interface ScannerCtx {
   sessionQuery: {
     listSessions(scope?: undefined): Promise<Array<Record<string, any>>>
-    // Main semantic-document path: SessionEventSearchDocument = SessionEventRecord + text (no model/role/tool/target).
+    // Preferred raw-log path: SessionLogSnapshot.events carries full data (model, tool call arguments).
+    readSession?(sessionId: string): Promise<unknown>
+    // Fallback semantic-document path: SessionEventSearchDocument = SessionEventRecord + text (no model/role/tool/target).
     filterEvents(sessionId: string, filters?: readonly unknown[]): Promise<unknown>
     listEvents?(id: string): Promise<unknown>
   }
@@ -23,6 +26,7 @@ export interface ScannerCtx {
 /** The scanner cost-budget config face (from DEFAULT_CONFIG in config.ts). */
 export interface ScannerCfg {
   timezone?: string
+  scope?: 'all' | 'current-cwd'
   includeSubagents?: boolean
   maxSessionReads: number
   maxLogBytes: number
@@ -147,6 +151,8 @@ export function selectCandidates(
     if (!id) continue
     if (cfg.includeSubagents !== true
       && (header.origin === 'subagent' || Number(header.delegationDepth ?? 0) > 0)) continue
+    // scope=current-cwd keeps only sessions whose working directory is the host process cwd.
+    if (cfg.scope === 'current-cwd' && String(header.cwd ?? '') !== process.cwd()) continue
     const entry = index?.get(id)
     const candidate: ScanCandidate = {
       id,
@@ -169,19 +175,16 @@ export function selectCandidates(
 }
 
 /**
- * sessionQuery filterEvents semantic documents (SessionEventSearchDocument) mapped to ProjectEvent.
- * Real fields: { sessionId, seq, type, time, surface, text }; text is the already-extracted semantic text.
- *
- * Known gap: the query projection does not expose model; it lives inside the raw assistant/message event data and
- * is only obtainable through corpus raw-event reads. No field is invented here: normalize produces no model,
- * so projectSessionEvents cannot count modelCalls on the semantic-document path. The Task 8 fix is to
- * also pull data.model from raw events for assistant/message documents at this layer (or wire it once the host exposes it),
- * then fill the model field into ProjectEvent; the projection rules stay untouched.
- * Tool names and file paths are parsed from tool/call document text (`name\n{json}`); see project.ts.
+ * Map session events to ProjectEvent. Two input shapes are recognised per record:
+ * raw log events from readSession ({type, seq, time, data}) and filterEvents semantic documents
+ * ({type, time, text}). Raw events additionally yield the model (tracked from the latest
+ * request/header, with request/context as fallback) on assistant messages, and the tool name plus
+ * parsed file targets on tool calls; the semantic-document fallback carries none of those.
  */
 export function normalizeEvents(events: unknown): ProjectEvent[] {
   const list = Array.isArray(events) ? events : []
   const out: ProjectEvent[] = []
+  let model: string | undefined
   for (const raw of list) {
     const record = (raw ?? {}) as Record<string, any>
     const type = String(record.type ?? '')
@@ -189,6 +192,39 @@ export function normalizeEvents(events: unknown): ProjectEvent[] {
     const ts = typeof record.time === 'number'
       ? record.time
       : typeof record.ts === 'number' ? record.ts : undefined
+    if (record.data !== null && typeof record.data === 'object') {
+      const data = record.data as Record<string, any>
+      if (type === 'request/header') {
+        const headerModel = data.header?.config?.model
+        if (typeof headerModel === 'string' && headerModel.length > 0) model = headerModel
+        continue
+      }
+      if (type === 'request/context') {
+        if (typeof data.model === 'string' && data.model.length > 0) model = data.model
+        continue
+      }
+      if (type === 'user/message' || type === 'assistant/message') {
+        const content = type === 'user/message' ? data.content : data.message?.content
+        out.push({
+          type,
+          ts,
+          text: contentText(content),
+          ...(type === 'assistant/message' && model !== undefined ? { model } : {}),
+        })
+        continue
+      }
+      if (type === 'tool/call') {
+        const name = typeof data.name === 'string' ? data.name : undefined
+        out.push({
+          type,
+          ts,
+          ...(name === undefined ? {} : { tool: name }),
+          target: pathsOfToolCallArgs(String(data.arguments ?? '')),
+        })
+        continue
+      }
+      continue
+    }
     out.push({
       type,
       ts,
@@ -196,6 +232,21 @@ export function normalizeEvents(events: unknown): ProjectEvent[] {
     })
   }
   return out
+}
+
+/** Newline-joined semantic text of message content blocks (mirrors session-query extractSessionEventText). */
+function contentText(content: unknown): string | undefined {
+  if (!Array.isArray(content)) return undefined
+  const parts: string[] = []
+  for (const block of content) {
+    if (block === null || typeof block !== 'object') continue
+    const typed = block as Record<string, any>
+    if (typed.type === 'text' && typeof typed.text === 'string') parts.push(typed.text)
+    else if (typed.type === 'tool-call' && typeof typed.name === 'string') {
+      parts.push(typed.name, String(typed.arguments ?? ''))
+    }
+  }
+  return parts.map(part => part.trim()).filter(part => part.length > 0).join('\n')
 }
 
 /** Projection [bucket, count] pairs mapped to a sparse count array of length 48. */
@@ -273,11 +324,17 @@ export async function scanDayCorpus(
     if (cfg.yieldBetweenReads) await new Promise(resolve => setImmediate(resolve))
     let documents: unknown
     try {
-      // The main path uses filterEvents semantic documents (which carry text); an empty filter takes all documents,
-      // and day attribution is handled by the projection splitting on event ts. listEvents only has metadata like {type,time,surface}.
-      documents = await ctx.sessionQuery.filterEvents(item.id, [])
+      // The main path reads the raw log (readSession carries full event data: model on assistant
+      // messages via request/header tracking, tool names and arguments on tool/call). filterEvents
+      // semantic documents are the fallback when the raw-log facility is unavailable.
+      if (typeof ctx.sessionQuery.readSession === 'function') {
+        const snapshot = await ctx.sessionQuery.readSession(item.id) as { events?: unknown } | undefined
+        documents = snapshot?.events ?? []
+      } else {
+        documents = await ctx.sessionQuery.filterEvents(item.id, [])
+      }
     } catch (error) {
-      console.log(`dsh-milestone: filterEvents failed for ${item.id}:`, error instanceof Error ? error.message : error)
+      console.log(`dsh-milestone: session read failed for ${item.id}:`, error instanceof Error ? error.message : error)
       continue
     }
     reads++
