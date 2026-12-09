@@ -4,21 +4,52 @@ DeepSeek Harness 插件：把你的 DSH 使用记录聚合成**开发者里程�
 
 纯只读：扫描仅读取会话日志，不改动任何会话数据。
 
-## Quick start
+## 快速开始
+
+先构建出产物（宿主侧 `dist/index.js` 由 tsc 产出，页面 `dist/client.js` 由 esbuild 产出）：
 
 ```sh
 cd dsh-milestone
 pnpm install
 pnpm run build          # tsc → dist/index.js（宿主侧，纯 ESM）
 pnpm run build:client   # esbuild → dist/client.js（GUI 页面 bundle）
-
-# 在插件父目录安装进某个 profile，然后启动：
-cd ..
-dsh plugin --profile my-profile add ./dsh-milestone
-dsh --profile my-profile
 ```
 
-启动宿主后打开 GUI（默认 <http://127.0.0.1:3080>），左侧边栏会出现**"里程碑"**入口：近一年热力图，点击某天查看当日画像；最近 `detailPregenDays` 天有预生成的详细报告，更早的天点开时按需生成（生成中有轮询状态提示）。也可手动对任意一天触发生成/重生成。
+启动分两种方式，按用途选：
+
+### 方案一：常规安装使用（推荐）
+
+把插件复制安装进 profile，随 profile 启动自动加载（等效于 GUI「插件」页的「添加插件」），装好就用：
+
+```sh
+cd ..
+dsh plugin --profile web add ./dsh-milestone
+dsh --profile web
+```
+
+安装是复制式的：插件后续有改动时，先重新构建（`pnpm run build` + `build:client`），再执行一次 `dsh plugin --profile web add ./dsh-milestone` 更新。
+
+### 方案二：源码二次开发调试（推荐用于开发）
+
+新建一个以 web 模板为基础的独立 profile，插件用软链接入、不走复制安装，构建产物改动即时可见：
+
+```sh
+# 以官方 web 模板新建 profile, 指定端口号3090（已存在同名 profile 会被覆盖，注意）
+dsh --profile milestone --from-default-profile web --no-open --port 3090
+
+# 把插件软链进该 profile 的 node_modules（patch 里 name: dsh-milestone 经 profile 的 node_modules 解析到 dist/index.js）
+mkdir -p $HOME/.dsh/profiles/milestone/node_modules
+ln -s "$(pwd)/dsh-milestone" "$HOME/.dsh/profiles/milestone/node_modules/dsh-milestone"
+
+# 以 --patch 附加层启动；--patch 在 profile 层之后生效，不改动 profile 自身配置
+dsh --profile milestone --patch ./dsh-milestone/cordis.patch.yml --port 3090 --no-open
+```
+
+开发循环：改 `client/*.ts` 后 `pnpm run build:client` + 刷新页面即可（不重启宿主）；改 `src/*.ts` 后 `pnpm run build` + 重启宿主。
+
+两种方式的差异：方案一随常用 profile 常驻、装好就用，代价是每次改动要重装；方案二不动日常 profile、改动即时生效，适合开发调试。
+
+启动宿主后打开 GUI，左侧边栏会出现**"里程碑"**入口：近一年热力图，点击某天查看当日画像；最近 `detailPregenDays` 天有预生成的详细报告，更早的天点开时按需生成（生成中有轮询状态提示）。也可手动对任意一天触发生成/重生成。
 
 ## 配置
 
@@ -27,7 +58,7 @@ Schema 定义在 `src/config.ts`（schemastery），默认值同样注释在 `co
 | 配置项 | 默认值 | 说明 |
 | --- | --- | --- |
 | `timezone` | 留空（跟随宿主） | 日期分桶用的 IANA 时区 |
-| `scope` | `all` | 扫描范围：`all` 全部会话 / `current-cwd` 仅当前工作目录 |
+| `scope` | `all` | 扫描范围：`all` 全部会话 / `current-cwd` 仅宿主进程工作目录下的会话（切换 scope 不会清除已入库的他目录历史） |
 | `includeSubagents` | `false` | 是否把子代理会话纳入统计 |
 | `detailPregenDays` | `7` | 预生成详细报告的天数窗口 |
 | `maxSessionReads` | `16` | 单次扫描最多读取的会话数 |
@@ -94,35 +125,3 @@ pnpm run build:client # esbuild → dist/client.js
 - `@deepseek-ai/dsh-tools`: `0.2.2-rc.1`（exact，`next` tag 线）。
 - `@deepseek-ai/dsh-storage-domain`: `0.2.2-rc.1`。
 - `@deepseek-ai/cordis`: `^4.1.0`（peerDependency，宿主提供）。
-
-## Pitfalls / 坑（从真实 spike 提炼，防呆）
-
-1. Node version: DSH requires Node ^22.19.0 || >=24.0.0. Older Node (e.g. v22.17) only warns EBADENGINE but may hit runtime issues.
-   Node 版本：DSH 要求 ^22.19.0 || >=24.0.0，旧版本只告警不阻断，建议升级。
-
-2. npm dist-tag trap: `@deepseek-ai/dsh-tools` `latest` is a STALE 0.0.1-rc.1; the real line is under the `next` tag. Never `npm i @deepseek-ai/dsh-tools` over the pinned version.
-   npm dist-tag 坑：`latest` 是过期的 0.0.1-rc.1，正确版本在 next tag，勿手动 npm i 覆盖锁定版本。
-
-3. Version-line alignment: keep every `@deepseek-ai/dsh-*` package on the same `0.2.2-rc.x` line so pnpm does not install two module copies.
-   版本线对齐：所有 @deepseek-ai/dsh-* 包统一同一版本线，避免 pnpm 装两份模块。
-
-4. `@deepseek-ai/cordis` is a peerDependency: import only types (erased at compile). At runtime the host hands you `ctx`.
-   cordis 是 peerDep：只 import type（编译期擦除），运行时 ctx 由宿主传入。
-
-5. Pure ESM: `"type": "module"` required; tsc uses `module: esnext` + `moduleResolution: bundler` to keep bare specifiers.
-   纯 ESM：package.json 必须 "type": "module"；tsc 用 module:esnext + moduleResolution:bundler。
-
-6. `dsh plugin add <dir>` anchors relative paths to the INVOKING directory — run it from the parent directory.
-   dsh plugin add 的相对路径锚定调用目录——要在插件父目录执行。
-
-7. In the bundle `cordis.patch.yml`, `name` is a package name (resolved via node_modules), not a relative path.
-   bundle 的 cordis.patch.yml 里 name 用包名解析，不要写相对路径。
-
-8. Registrations are effects: `ctx.tools.register()` / `ctx.on()` auto-dispose on unload. Wrap your own resources in `ctx.effect(() => { acquire; return cleanup })`.
-   注册是 effect：宿主注册卸载自动清理；自己的资源要包 ctx.effect 做清理。
-
-9. Load order = service dependencies, never file order: `inject` makes the plugin wait until the service is ready (routes wait on `connection` to avoid silent 404).
-   加载顺序靠服务依赖（inject）：路由等 connection 挂载后再注册，避免静默 404。
-
-10. Full end-to-end generation needs `DEEPSEEK_API_KEY`; without it the vitest suite covers static and route layers only.
-    端到端生成需 DEEPSEEK_API_KEY；无 key 时 vitest 只覆盖静态与路由层。

@@ -16,7 +16,7 @@
 #
 # config:
 #   timezone: Asia/Shanghai        # IANA zone for day bucketing; empty = follow host
-#   scope: all                     # all | current-cwd
+#   scope: all                     # all | current-cwd (host process cwd only)
 #   includeSubagents: false        # count subagent sessions in the picture
 #   detailPregenDays: 7            # days of detail reports pre-generated up front
 #   maxSessionReads: 16            # sessions read per scan pass
